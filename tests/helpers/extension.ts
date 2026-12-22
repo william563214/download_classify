@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext, type Worker } from "@playwright/test";
+import { chromium, type BrowserContext, type Page, type Worker } from "@playwright/test";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -100,10 +100,10 @@ export async function get_local_storage(
 }
 
 export async function get_download_records(
-  service_worker: Worker
+  target: Worker | Page
 ): Promise<Array<Record<string, unknown>>> {
-  return service_worker.evaluate(async () => {
-    return new Promise((resolve, reject) => {
+  return target.evaluate(async () => {
+    return new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
       const request = indexedDB.open("download_classify_db", 1);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
@@ -288,4 +288,26 @@ export async function trigger_download_and_wait(page_url: string, context: Brows
     page.locator("#download-link").click(),
   ]);
   return { page, download };
+}
+
+/** Force-stop the extension service worker, like the browser does when it is idle. */
+export async function stop_service_worker(
+  context: BrowserContext,
+  extension_id: string
+): Promise<void> {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extension_id}/icons/icon16.png`);
+  const session = await context.newCDPSession(page);
+  // Playwright emits no worker event on stop/restart, so watch the CDP status
+  const stopped = new Promise<void>((resolve) => {
+    session.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+      if (versions.some((item) => item.runningStatus === "stopped")) {
+        resolve();
+      }
+    });
+  });
+  await session.send("ServiceWorker.enable");
+  await session.send("ServiceWorker.stopAllWorkers");
+  await stopped;
+  await page.close();
 }

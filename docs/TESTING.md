@@ -83,6 +83,7 @@
 | E6 | 非歸因詢問站下載 | 不彈歸因詢問 | 暫緩：非 #1 P0 硬規則；追蹤後續 issue／PR |
 | E7 | Popup 存當前網站分類 | 設定生效；後續下載走網站分類 | 暫緩：同上 |
 | E8 | 設定頁 JSON 匯出 | 範圍僅規則三類；無 rename／attribution | 暫緩：同上 |
+| E9 | 背景程式被停止後的第一筆下載 | 下載事件喚醒背景程式後仍套用網站分類並留下紀錄 | `tests/e2e/e9-worker-wakeup.spec.ts`；chrome mock 測試見 `tests/unit/worker-startup.test.ts` |
 
 ### E5 硬規則 #3 斷言訊號
 

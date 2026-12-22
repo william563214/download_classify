@@ -94,19 +94,34 @@ async function finalize_completed_download(
   await maybe_prompt_after_download(record);
 }
 
-export function register_download_handlers(): void {
+export function register_download_handlers(ready: Promise<void>): void {
+  // Events queued during startup are released together; run them in order so
+  // onChanged never writes a record before onCreated has classified it.
+  let record_queue: Promise<void> = ready;
+  const enqueue = (task: () => Promise<void>): void => {
+    record_queue = record_queue.then(task).catch((error) => {
+      console.error("download record update failed", error);
+    });
+  };
+
   chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-    void apply_download_filename(item, suggest);
+    ready
+      .then(() => apply_download_filename(item, suggest))
+      .catch((error) => {
+        console.error("download classification failed", error);
+        // the browser holds the download until suggest() is called
+        suggest();
+      });
     return true;
   });
 
   chrome.downloads.onCreated.addListener((item) => {
-    void handle_download_created(item);
+    enqueue(() => handle_download_created(item));
   });
 
   chrome.downloads.onChanged.addListener((delta) => {
     if (delta.state || delta.filename || delta.fileSize) {
-      void handle_download_changed(delta);
+      enqueue(() => handle_download_changed(delta));
     }
   });
 }
