@@ -339,30 +339,32 @@ export async function store_attribution_candidates_for_download(
   await save_attribution_candidates(item.id, candidates);
 }
 
-export function register_attribution_listeners(): void {
+export function register_attribution_listeners(ready: Promise<void>): void {
   chrome.tabs.onCreated.addListener((tab) => {
-    void record_tab_opener(tab);
+    void ready.then(() => record_tab_opener(tab));
   });
 
   chrome.tabs.onRemoved.addListener((tab_id) => {
-    delete memory_tab_sources[tab_id];
-    delete memory_tab_referrers[tab_id];
-    void persist_tab_sources();
-    void persist_tab_referrers();
+    void ready.then(() => {
+      delete memory_tab_sources[tab_id];
+      delete memory_tab_referrers[tab_id];
+      void persist_tab_sources();
+      void persist_tab_referrers();
+    });
   });
 
   chrome.webNavigation.onCommitted.addListener((details) => {
-    void record_navigation(details as NavigationDetails);
+    void ready.then(() => record_navigation(details as NavigationDetails));
   });
 
   chrome.runtime.onMessage.addListener((message: ContentMessage, sender) => {
     if (message.type === "LINK_CLICKED") {
-      void record_link_click(message);
+      void ready.then(() => record_link_click(message));
     }
 
     if (message.type === "PAGE_REFERRER") {
       const tab_id = sender.tab?.id;
-      void record_page_referrer({ ...message, tab_id });
+      void ready.then(() => record_page_referrer({ ...message, tab_id }));
     }
   });
 }

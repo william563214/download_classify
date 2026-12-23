@@ -17,16 +17,18 @@ import {
 } from "../shared/storage";
 import type { RuntimeMessage } from "../shared/types";
 
-async function bootstrap(): Promise<void> {
+async function load_caches(): Promise<void> {
   await init_storage();
   await init_attribution_cache();
   await init_download_cache();
-  register_attribution_listeners();
-  register_download_handlers();
-  register_unclassified_window_listener();
 }
 
-void bootstrap();
+// MV3 only delivers the event that woke the worker to listeners registered
+// synchronously, so register first and let each handler wait for the caches.
+const ready = load_caches();
+register_attribution_listeners(ready);
+register_download_handlers(ready);
+register_unclassified_window_listener();
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "install" || details.reason === "update") {
