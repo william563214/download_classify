@@ -32,6 +32,12 @@
   "errorSaveFailed": { "message": "儲存失敗" },
   "errorConfirmFailed": { "message": "確認失敗" },
 
+  "attrCandidateConfirmedBefore": {
+    "message": "$1$ · 先前確認過",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "attrCandidateReferrer": {
     "message": "下載頁面（$1$）",
     "placeholders": {
