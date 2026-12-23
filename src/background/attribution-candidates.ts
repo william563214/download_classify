@@ -54,7 +54,8 @@ export function build_attribution_candidates(
     label: t("attrCandidateDownloadOnly", download_site),
   });
 
-  for (const item of pending) {
+  // newest click first, so repeat clicks keep their latest position
+  for (const item of [...pending].reverse()) {
     const host_match =
       urls_related(download_url, item.to_url) ||
       download_site === item.to_hostname ||
@@ -102,6 +103,29 @@ export function build_attribution_candidates(
     });
   }
 
+  return candidates;
+}
+
+/**
+ * Move the candidate the user confirmed most recently to the front, which preselects it.
+ * Only candidates with evidence from this download (a click or tab chain) qualify.
+ */
+export function preselect_confirmed_candidate(
+  candidates: AttributionCandidate[],
+  confirmed_sites: string[]
+): AttributionCandidate[] {
+  for (const site of confirmed_sites) {
+    const match = candidates.find(
+      (item) =>
+        item.site === site && (item.method === "link_click" || item.method === "opener_tab")
+    );
+    if (match) {
+      return [
+        { ...match, label: t("attrCandidateConfirmedBefore", match.label) },
+        ...candidates.filter((item) => item !== match),
+      ];
+    }
+  }
   return candidates;
 }
 
