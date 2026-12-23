@@ -84,6 +84,7 @@
 | E7 | Popup 存當前網站分類 | 設定生效；後續下載走網站分類 | 暫緩：同上 |
 | E8 | 設定頁 JSON 匯出 | 範圍僅規則三類；無 rename／attribution | 暫緩：同上 |
 | E9 | 背景程式被停止後的第一筆下載 | 下載事件喚醒背景程式後仍套用網站分類並留下紀錄 | `tests/e2e/e9-worker-wakeup.spec.ts`；chrome mock 測試見 `tests/unit/worker-startup.test.ts` |
+| E10 | 確認過 A→B 後再次從 A 到 B 下載 | 詢問頁預選 A 並標示；**未確認前不寫入 A** | `tests/e2e/e10-preselect-attribution.spec.ts` |
 
 ### E5 硬規則 #3 斷言訊號
 

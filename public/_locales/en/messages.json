@@ -32,6 +32,12 @@
   "errorSaveFailed": { "message": "Save failed" },
   "errorConfirmFailed": { "message": "Confirm failed" },
 
+  "attrCandidateConfirmedBefore": {
+    "message": "$1$ · Confirmed before",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "attrCandidateReferrer": {
     "message": "Download page ($1$)",
     "placeholders": {

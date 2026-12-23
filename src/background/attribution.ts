@@ -3,6 +3,7 @@ import {
   urls_related,
 } from "../shared/matcher";
 import {
+  get_confirmed_source_sites,
   get_pending_attributions,
   get_settings,
   get_tab_referrers,
@@ -23,6 +24,7 @@ import { build_context_from_urls } from "./classifier";
 import {
   build_attribution_candidates,
   is_inquiry_site,
+  preselect_confirmed_candidate,
 } from "./attribution-candidates";
 
 type NavigationDetails = chrome.webNavigation.WebNavigationFramedCallbackDetails &
@@ -336,7 +338,11 @@ export async function store_attribution_candidates_for_download(
     settings.attribution.pending_ttl_minutes * 60 * 1000
   );
 
-  await save_attribution_candidates(item.id, candidates);
+  const confirmed_sites = await get_confirmed_source_sites(download_site);
+  await save_attribution_candidates(
+    item.id,
+    preselect_confirmed_candidate(candidates, confirmed_sites)
+  );
 }
 
 export function register_attribution_listeners(ready: Promise<void>): void {
