@@ -1,4 +1,5 @@
 import { build_rule_from_form } from "../shared/rule-builder";
+import { is_unsafe_folder, sanitize_folder } from "../shared/filename";
 import { t } from "../shared/i18n";
 import {
   get_attribution_candidates,
@@ -15,13 +16,7 @@ import { close_classify_window, dismiss_unclassified_prompt } from "./unclassifi
 
 async function resolve_selected_candidate(download_id: number, selected_id?: string) {
   const candidates = await get_attribution_candidates(download_id);
-  if (!candidates.length) {
-    return null;
-  }
-  if (selected_id) {
-    return candidates.find((item) => item.id === selected_id) ?? candidates[0];
-  }
-  return candidates[0];
+  return candidates.find((item) => item.id === selected_id) ?? null;
 }
 
 export async function save_selected_attribution(
@@ -53,10 +48,18 @@ export async function save_rule_from_unclassified(
     return { ok: false, error: t("errorDownloadNotFound") };
   }
 
+  if (is_unsafe_folder(payload.target_folder)) {
+    return { ok: false, error: t("errorFolderInvalid", payload.target_folder) };
+  }
+
+  // no id means the source was already confirmed or never asked, so the record stands
   const candidate = await resolve_selected_candidate(
     payload.download_id,
     payload.selected_attribution_id
   );
+  if (payload.selected_attribution_id && !candidate) {
+    return { ok: false, error: t("errorNoAttributionCandidates") };
+  }
 
   const record_for_rule = candidate
     ? {
@@ -103,7 +106,7 @@ export async function save_rule_from_unclassified(
   await mark_download_classified(
     payload.download_id,
     rule.name,
-    rule.target_folder,
+    sanitize_folder(rule.target_folder),
     rule.id
   );
   await init_download_cache();

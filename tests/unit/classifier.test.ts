@@ -189,3 +189,31 @@ describe("build_context_from_urls", () => {
     expect(context.attributed_site).toBe("forum.test");
   });
 });
+
+describe("classify_download target folder", () => {
+  it("returns the folder the browser will really use", () => {
+    const classify = (site_folder: string, attributed_site = "fantia.jp") =>
+      classify_download({
+        context: make_context({ attributed_site }),
+        filename: "a.zip",
+        rules: empty_rules,
+        site_rules: site_folder
+          ? [
+              {
+                id: "s1",
+                name: "Fantia",
+                host: "fantia.jp",
+                target_folder: site_folder,
+                match_target: "source",
+                priority: 1,
+                enabled: true,
+              },
+            ]
+          : [],
+        extension_rules: empty_ext,
+      }).target_folder;
+
+    expect(classify("Work: Docs ")).toBe("Work_ Docs");
+    expect(classify("", "nas.local")).toBe("Sites/nas.local_");
+  });
+});

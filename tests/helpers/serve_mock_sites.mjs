@@ -14,6 +14,7 @@ const host_to_site = {
   "fanbox.test": "fanbox",
   "mega.test": "mega",
   "forum.test": "forum",
+  "cdn.test": "mega",
   "127.0.0.1": "fantia",
   localhost: "fantia",
 };
@@ -48,9 +49,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url === "/cdn-redirect") {
+    res.writeHead(302, { location: `http://cdn.test:${port}/files/shared-file.bin` });
+    res.end();
+    return;
+  }
+
   const site = resolve_site(req.headers.host);
   const site_root = path.join(fixtures_root, site);
-  let relative = url === "/" ? "/index.html" : url;
+  const pathname = url.split("?")[0];
+  let relative = pathname === "/" ? "/index.html" : pathname;
   if (relative.startsWith("/files/")) {
     relative = relative;
   }
@@ -76,5 +84,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(port, "127.0.0.1", () => {
   console.log(`mock sites listening on http://127.0.0.1:${port}`);
-  console.log("hosts: fantia.test fanbox.test mega.test forum.test");
+  console.log("hosts: fantia.test fanbox.test mega.test forum.test cdn.test");
 });

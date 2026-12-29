@@ -21,6 +21,7 @@ const host_resolver_rules = [
   `MAP fanbox.test 127.0.0.1`,
   `MAP mega.test 127.0.0.1`,
   `MAP forum.test 127.0.0.1`,
+  `MAP cdn.test 127.0.0.1`,
 ].join(",");
 
 export function dist_path(): string {
@@ -34,7 +35,19 @@ export function assert_dist_ready(): void {
   }
 }
 
-export async function launch_extension_context(): Promise<{
+export async function launch_extension_context(
+  options: {
+    /** Reuse a profile, to test what survives a browser restart. */
+    profile_dir?: string;
+    /** Another unpacked extension to load next to this one. */
+    other_extension_dir?: string;
+    /**
+     * Let the browser store downloads itself instead of Playwright, which hides the
+     * filename from the extension and ignores the suggested folder.
+     */
+    native_downloads?: boolean;
+  } = {}
+): Promise<{
   context: BrowserContext;
   user_data_dir: string;
   downloads_dir: string;
@@ -42,29 +55,64 @@ export async function launch_extension_context(): Promise<{
   service_worker: Worker;
 }> {
   assert_dist_ready();
-  const user_data_dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
+  const user_data_dir =
+    options.profile_dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
   const downloads_dir = path.join(user_data_dir, "downloads");
   fs.mkdirSync(downloads_dir, { recursive: true });
+  if (options.native_downloads) {
+    const preferences = path.join(user_data_dir, "Default", "Preferences");
+    if (!fs.existsSync(preferences)) {
+      fs.mkdirSync(path.dirname(preferences), { recursive: true });
+      fs.writeFileSync(
+        preferences,
+        JSON.stringify({
+          download: { default_directory: downloads_dir, prompt_for_download: false },
+        })
+      );
+    }
+  }
+  const extensions = [dist_path(), options.other_extension_dir].filter(Boolean).join(",");
 
   const headed = process.env.E2E_HEADED === "1" || Boolean(process.env.DISPLAY);
   const context = await chromium.launchPersistentContext(user_data_dir, {
     // MV3 extensions: prefer headed/xvfb; otherwise try headless=new
     headless: !headed,
+    // the default headless shell cannot load extensions
+    ...(headed ? {} : { channel: "chromium" }),
     acceptDownloads: true,
     downloadsPath: downloads_dir,
+    // macOS: Chromium otherwise drops temp files in the real ~/Downloads
+    env: { ...process.env, CFFIXED_USER_HOME: user_data_dir },
     args: [
-      `--disable-extensions-except=${dist_path()}`,
-      `--load-extension=${dist_path()}`,
+      `--disable-extensions-except=${extensions}`,
+      `--load-extension=${extensions}`,
       `--host-resolver-rules=${host_resolver_rules}`,
       "--no-first-run",
       "--no-default-browser-check",
       ...(headed ? [] : ["--headless=new"]),
+      // Chromium holds back http downloads until the user accepts the warning
+      ...(options.native_downloads
+        ? [
+            `--unsafely-treat-insecure-origin-as-secure=${Object.values(mock_hosts)
+              .map((url) => new URL(url).origin)
+              .join(",")}`,
+          ]
+        : []),
     ],
   });
 
-  let service_worker = context.serviceWorkers()[0];
+  const is_own_worker = (worker: Worker) => worker.url().includes("/src/background/");
+  let service_worker = context.serviceWorkers().find(is_own_worker);
   if (!service_worker) {
-    service_worker = await context.waitForEvent("serviceworker", { timeout: 30_000 });
+    service_worker = await context.waitForEvent("serviceworker", {
+      timeout: 30_000,
+      predicate: is_own_worker,
+    });
+  }
+  if (options.native_downloads) {
+    const page = context.pages()[0] ?? (await context.newPage());
+    const session = await context.newCDPSession(page);
+    await session.send("Browser.setDownloadBehavior", { behavior: "default" });
   }
 
   const extension_id = new URL(service_worker.url()).host;

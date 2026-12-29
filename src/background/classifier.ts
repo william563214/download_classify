@@ -1,4 +1,5 @@
 import { fallback_folder } from "../shared/constants";
+import { sanitize_folder } from "../shared/filename";
 import { t } from "../shared/i18n";
 import {
   extract_basename,
@@ -134,6 +135,11 @@ function sanitize_path_segment(value: string): string {
 }
 
 export function classify_download(input: ClassifyInput): ClassificationResult {
+  const result = find_classification(input);
+  return { ...result, target_folder: sanitize_folder(result.target_folder) };
+}
+
+function find_classification(input: ClassifyInput): ClassificationResult {
   const site_result = classify_by_site(input.context, input.site_rules);
   if (site_result) {
     return site_result;

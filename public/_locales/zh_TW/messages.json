@@ -26,6 +26,12 @@
 
   "errorHostRequired": { "message": "請填寫網域" },
   "errorFolderRequired": { "message": "請填寫目標資料夾" },
+  "errorFolderInvalid": {
+    "message": "目標資料夾「$1$」無法使用：請填寫下載資料夾內的路徑，不能有磁碟代號或 ..",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "errorNoAttributionCandidates": { "message": "沒有可選的歸因項目" },
   "errorDownloadNotFound": { "message": "找不到下載紀錄" },
   "errorMatchersRequired": { "message": "請至少選擇一項匹配條件" },

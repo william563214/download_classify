@@ -103,6 +103,8 @@ export interface ClassificationResult {
 }
 
 export interface DownloadRecord extends DownloadContext {
+  /** Inquiry site the download came from; missing on other downloads and older records. */
+  host_site?: string;
   filename: string;
   original_filename: string;
   category: string;

@@ -357,8 +357,8 @@ export async function get_attribution_candidates(
   return all?.[download_id] ?? [];
 }
 
-/** Cross-site sources the user confirmed for this download site, most recent download first. */
-export async function get_confirmed_source_sites(download_site: string): Promise<string[]> {
+/** Cross-site sources the user confirmed for this file host, most recent download first. */
+export async function get_confirmed_source_sites(host_site: string): Promise<string[]> {
   const db = await open_db();
   const records = await new Promise<DownloadRecord[]>((resolve, reject) => {
     const tx = db.transaction(records_store, "readonly");
@@ -366,19 +366,19 @@ export async function get_confirmed_source_sites(download_site: string): Promise
     request.onsuccess = () => resolve(request.result as DownloadRecord[]);
     request.onerror = () => reject(request.error);
   });
-  return select_confirmed_source_sites(records, download_site);
+  return select_confirmed_source_sites(records, host_site);
 }
 
 export function select_confirmed_source_sites(
   records: DownloadRecord[],
-  download_site: string
+  host_site: string
 ): string[] {
   // link_click / opener_tab are only ever written when the user confirms a candidate
   const sites = records
     .filter(
       (record) =>
-        record.download_site === download_site &&
-        record.attributed_site !== download_site &&
+        (record.host_site ?? record.download_site) === host_site &&
+        record.attributed_site !== host_site &&
         (record.attribution_method === "link_click" || record.attribution_method === "opener_tab")
     )
     .sort((a, b) => b.started_at.localeCompare(a.started_at))

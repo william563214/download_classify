@@ -5,7 +5,6 @@ import {
   get_settings,
 } from "../shared/storage";
 import type { DownloadRecord } from "../shared/types";
-import { is_inquiry_site } from "./attribution-candidates";
 
 const open_prompts = new Map<number, number>();
 
@@ -32,9 +31,7 @@ export async function needs_attribution_inquiry(record: DownloadRecord): Promise
   if (record.imported || record.attribution_inquiry_dismissed) {
     return false;
   }
-  if (!is_inquiry_site(record.download_site, settings.attribution.inquiry_sites)) {
-    return false;
-  }
+  // candidates are only stored for downloads from an inquiry site
   const candidates = await get_attribution_candidates(record.download_id);
   return candidates.length > 0;
 }

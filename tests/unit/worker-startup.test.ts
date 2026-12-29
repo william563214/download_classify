@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AttributionCandidate } from "../../src/shared/attribution-candidate";
 import type { DownloadRecord } from "../../src/shared/types";
 
 type listener = (...args: any[]) => unknown;
 
 const records = new Map<number, DownloadRecord>();
+const saved_candidates = new Map<number, AttributionCandidate[]>();
 let release_storage: () => void;
 let fail_storage: (error: Error) => void;
 
@@ -31,16 +33,30 @@ vi.mock("../../src/shared/storage", async () => {
         priority: 1,
         enabled: true,
       },
+      {
+        id: "forum",
+        name: "Forum",
+        host: "forum.test",
+        target_folder: "Sites/Forum",
+        match_target: "source",
+        priority: 2,
+        enabled: true,
+      },
     ],
     get_extension_rules: async () => [],
     get_pending_attributions: async () => [],
     get_tab_sources: async () => ({}),
     get_tab_referrers: async () => ({}),
-    save_attribution_candidates: async () => undefined,
+    save_attribution_candidates: async (id: number, candidates: AttributionCandidate[]) => {
+      saved_candidates.set(id, candidates);
+    },
+    get_confirmed_source_sites: async () => [],
+    save_settings: async () => undefined,
+    get_all_download_ids: async () => new Set(records.keys()),
     save_pending_attributions: async () => undefined,
     save_tab_referrers: async () => undefined,
     save_tab_sources: async () => undefined,
-    get_attribution_candidates: async () => [],
+    get_attribution_candidates: async (id: number) => saved_candidates.get(id) ?? [],
     get_download_record: async (id: number) => records.get(id) ?? null,
     upsert_download_record: async (record: DownloadRecord) => {
       records.set(record.download_id, record);
@@ -60,10 +76,17 @@ const item = {
 
 describe("service worker startup", () => {
   let listeners: Record<string, listener[]>;
+  let found: Record<string, unknown>[];
+  const create_window = vi.fn(async (_options: { url: string }) => ({ id: 77 }));
+  const query_tabs = vi.fn(async (): Promise<unknown[]> => []);
 
   beforeEach(async () => {
     vi.resetModules();
     records.clear();
+    saved_candidates.clear();
+    create_window.mockClear();
+    query_tabs.mockReset().mockResolvedValue([]);
+    found = [{ ...item, state: "complete" }];
     listeners = {};
     const event = (name: string) => ({
       addListener: (fn: listener) => (listeners[name] ??= []).push(fn),
@@ -73,16 +96,20 @@ describe("service worker startup", () => {
         onDeterminingFilename: event("determining"),
         onCreated: event("created"),
         onChanged: event("changed"),
-        search: async () => [{ ...item, state: "complete" }],
+        search: async () => found,
       },
       tabs: {
         onCreated: event("tab_created"),
         onRemoved: event("tab_removed"),
-        query: async () => [],
+        query: query_tabs,
       },
       webNavigation: { onCommitted: event("committed") },
-      windows: { onRemoved: event("window_removed") },
-      runtime: { onInstalled: event("installed"), onMessage: event("message") },
+      windows: { onRemoved: event("window_removed"), create: create_window },
+      runtime: {
+        onInstalled: event("installed"),
+        onMessage: event("message"),
+        getURL: (path: string) => path,
+      },
     });
     await import("../../src/background/service-worker");
   });
@@ -127,5 +154,193 @@ describe("service worker startup", () => {
     listeners.determining[0](item, suggest);
     fail_storage(new Error("storage unavailable"));
     await vi.waitFor(() => expect(suggest).toHaveBeenCalledExactlyOnceWith());
+  });
+
+  const send = (message: unknown, sender = {}) =>
+    new Promise((resolve) => {
+      for (const listener of listeners.message) {
+        listener(message, sender, resolve);
+      }
+    });
+  const click = (from_site: string, to_url: string, page = "/post/1") => {
+    void send({
+      type: "LINK_CLICKED",
+      from_site,
+      from_page_url: `http://${from_site}${page}`,
+      from_page_title: "Post",
+      to_url,
+    });
+  };
+  /** Fires the events of one download in the browser's order and waits for the record. */
+  const run_download = async (fields: Record<string, unknown>) => {
+    const download = { ...item, ...fields };
+    found = [{ ...download, state: "complete" }];
+    const suggest = vi.fn();
+    listeners.determining[0](download, suggest);
+    listeners.created[0]({ ...download, filename: "" });
+    await vi.waitFor(() => expect(suggest).toHaveBeenCalled());
+    listeners.changed[0]({ id: download.id, state: { current: "complete" } });
+    await vi.waitFor(() => expect(records.get(download.id)?.state).toBe("complete"));
+    await settle();
+    return { path: suggest.mock.calls[0][0].filename, record: records.get(download.id)! };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("keeps the classification made while onCreated was still resolving", async () => {
+    let release_tabs: (tabs: unknown[]) => void = () => undefined;
+    query_tabs.mockImplementationOnce(() => new Promise((resolve) => (release_tabs = resolve)));
+    release_storage();
+    await settle();
+
+    const no_referrer = { ...item, referrer: "" };
+    listeners.created[0]({ ...no_referrer, filename: "" });
+    await vi.waitFor(() => expect(query_tabs).toHaveBeenCalled());
+    const suggest = vi.fn();
+    listeners.determining[0](no_referrer, suggest);
+    await vi.waitFor(() => expect(suggest).toHaveBeenCalled());
+    release_tabs([]);
+
+    await vi.waitFor(() => expect(records.get(1)).toBeDefined());
+    expect(records.get(1)?.original_filename).toBe("a.bin");
+  });
+
+  it("does not inherit a record whose download id was reused", async () => {
+    release_storage();
+    await run_download({});
+    records.set(1, {
+      ...records.get(1)!,
+      rule_prompt_dismissed: true,
+      attribution_inquiry_dismissed: true,
+      imported: true,
+    });
+
+    const { record } = await run_download({
+      url: "http://other.test/b.bin",
+      finalUrl: "http://other.test/b.bin",
+      referrer: "http://other.test/",
+      filename: "b.bin",
+      startTime: "2026-02-01T00:00:00.000Z",
+    });
+    expect(record).toMatchObject({
+      original_filename: "b.bin",
+      started_at: "2026-02-01T00:00:00.000Z",
+      rule_prompt_dismissed: false,
+      attribution_inquiry_dismissed: false,
+      imported: false,
+    });
+  });
+
+  it("keeps the attribution of a download that outlives the worker's memory", async () => {
+    release_storage();
+    const { record } = await run_download({});
+    records.set(1, {
+      ...record,
+      state: "in_progress",
+      attributed_site: "forum.test",
+      attributed_page_url: "http://forum.test/post/1",
+    });
+    listeners.changed[0]({ id: 1, state: { current: "complete" } });
+    await vi.waitFor(() => expect(records.get(1)?.state).toBe("complete"));
+    expect(records.get(1)?.attributed_page_url).toBe("http://forum.test/post/1");
+  });
+
+  it("imports history by id and start time", async () => {
+    release_storage();
+    await run_download({});
+    found = [{ ...item, state: "complete" }];
+    expect(await send({ type: "IMPORT_HISTORY", force: true })).toMatchObject({
+      imported: 0,
+      skipped: 1,
+    });
+    found = [{ ...item, state: "complete", startTime: "2026-02-01T00:00:00.000Z" }];
+    expect(await send({ type: "IMPORT_HISTORY", force: true })).toMatchObject({
+      imported: 1,
+      skipped: 0,
+    });
+    expect(records.get(1)?.started_at).toBe("2026-02-01T00:00:00.000Z");
+  });
+
+  it("opens the rule window on request even when automatic prompts are off", async () => {
+    release_storage();
+    await run_download({});
+    expect(create_window).not.toHaveBeenCalled();
+    await send({ type: "OPEN_CLASSIFY_PROMPT", download_id: 1 });
+    expect(create_window).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["same host", "https://mega.nz/a.zip", "https://mega.nz/a.zip", "https://mega.nz/", "mega.nz"],
+    ["redirect", "https://mega.nz/a.zip", "https://cdn.test/a.zip", "https://mega.nz/", "mega.nz"],
+    ["redirect without referrer", "https://mega.nz/a.zip", "https://cdn.test/a.zip", "", "mega.nz"],
+    ["blob", "blob:https://mega.nz/1", "blob:https://mega.nz/1", "https://mega.nz/", "mega.nz"],
+    [
+      "sibling subdomain",
+      "https://download1.mediafire.com/a.zip",
+      "https://download1.mediafire.com/a.zip",
+      "https://www.mediafire.com/",
+      "www.mediafire.com",
+    ],
+  ])("asks for the source of a file host download: %s", async (_name, url, finalUrl, referrer, host) => {
+    release_storage();
+    click("forum.test", `https://${host}/file/1`);
+    const { record } = await run_download({ url, finalUrl, referrer, filename: "a.zip" });
+    expect(record.host_site).toBe(host);
+    expect(saved_candidates.get(1)).toContainEqual(
+      expect.objectContaining({ site: "forum.test", method: "link_click" })
+    );
+    // choosing A for B stays the user's decision
+    expect(record.attributed_site).not.toBe("forum.test");
+    expect(create_window).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask outside the inquiry sites", async () => {
+    release_storage();
+    await run_download({});
+    expect(saved_candidates.size).toBe(0);
+    expect(create_window).not.toHaveBeenCalled();
+  });
+
+  it("records but does not prompt for downloads started by another extension", async () => {
+    release_storage();
+    const { record } = await run_download({
+      url: "https://mega.nz/a.zip",
+      finalUrl: "https://mega.nz/a.zip",
+      referrer: "https://mega.nz/",
+      filename: "a.zip",
+      byExtensionId: "other",
+    });
+    expect(record).toMatchObject({ is_unclassified: true, rule_prompt_dismissed: false });
+    expect(create_window).not.toHaveBeenCalled();
+    await send({ type: "OPEN_CLASSIFY_PROMPT", download_id: 1 });
+    expect(create_window).toHaveBeenCalledOnce();
+  });
+
+  const cdn_file = "http://cdn.test/a.bin";
+
+  it.each([
+    ["no referrer", ""],
+    ["origin-only referrer", "http://forum.test/"],
+  ])("uses the page whose link started the download: %s", async (_name, referrer) => {
+    release_storage();
+    click("forum.test", cdn_file);
+    const { path, record } = await run_download({ url: cdn_file, finalUrl: cdn_file, referrer });
+    expect(path).toBe("Sites/Forum/a.bin");
+    expect(record).toMatchObject({
+      attributed_site: "forum.test",
+      attributed_page_url: "http://forum.test/post/1",
+      // link_click is reserved for sources the user confirmed
+      attribution_method: "referrer",
+    });
+  });
+
+  it("ignores an earlier click when the referrer names another page's site", async () => {
+    release_storage();
+    click("forum.test", cdn_file);
+    const { record } = await run_download({
+      url: cdn_file,
+      finalUrl: cdn_file,
+      referrer: "http://blog.test/",
+    });
+    expect(record.attributed_site).toBe("blog.test");
   });
 });

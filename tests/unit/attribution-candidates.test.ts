@@ -89,6 +89,14 @@ describe("select_confirmed_source_sites", () => {
     expect(sites).toEqual(["new.test", "tab.test", "old.test"]);
   });
 
+  it("compares the file host page when the bytes came from another host", () => {
+    const cdn = record({ download_site: "cdn.test", host_site: "mega.test" });
+    expect(select_confirmed_source_sites([cdn], "mega.test")).toEqual(["forum.test"]);
+    expect(
+      select_confirmed_source_sites([{ ...cdn, attributed_site: "mega.test" }], "mega.test")
+    ).toEqual([]);
+  });
+
   it("ignores unconfirmed, same-site and other download-site records", () => {
     expect(
       select_confirmed_source_sites(

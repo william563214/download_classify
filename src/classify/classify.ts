@@ -117,7 +117,7 @@ function render_attribution_candidates(
         <input
           type="radio"
           name="attribution-choice"
-          value="${candidate.id}"
+          value="${escape_html(candidate.id)}"
           ${index === 0 ? "checked" : ""}
         />
         <span class="attribution-label">${escape_html(candidate.label)}</span>
@@ -228,7 +228,10 @@ async function load_page(): Promise<void> {
     return;
   }
 
-  render_attribution_candidates(candidates, record);
+  // a confirmed source is final; offering the choices again would preselect another one
+  if (!record.attribution_inquiry_dismissed) {
+    render_attribution_candidates(candidates, record);
+  }
   needs_classification = record.is_unclassified && !record.rule_prompt_dismissed;
   update_page_heading();
   fill_form(record);

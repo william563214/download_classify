@@ -60,7 +60,7 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
   }
 
   if (message?.type === "OPEN_CLASSIFY_PROMPT") {
-    void open_classify_prompt(message.download_id).then(() => sendResponse({ ok: true }));
+    void open_classify_prompt(message.download_id, true).then(() => sendResponse({ ok: true }));
     return true;
   }
 

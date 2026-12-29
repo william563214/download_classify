@@ -1,3 +1,4 @@
+import { default_settings } from "../shared/constants";
 import {
   extract_hostname,
   urls_related,
@@ -193,14 +194,18 @@ export function download_matches_page_context(
   return urls_related(download_url, page_url);
 }
 
-type DownloadItemWithTab = chrome.downloads.DownloadItem & { tabId?: number };
-
-function get_download_tab_id(item: chrome.downloads.DownloadItem): number | undefined {
-  const tab_id = (item as DownloadItemWithTab).tabId;
-  if (tab_id !== undefined && tab_id >= 0) {
-    return tab_id;
-  }
-  return undefined;
+/** Newest click on a link to this file, unless the referrer names another page's site. */
+function find_direct_click(
+  item: chrome.downloads.DownloadItem,
+  referrer_site: string
+): PendingAttribution | undefined {
+  return [...memory_pending]
+    .reverse()
+    .find(
+      (click) =>
+        (click.to_url === item.url || click.to_url === item.finalUrl) &&
+        (!referrer_site || referrer_site === click.from_site)
+    );
 }
 
 export function resolve_download_context_sync(
@@ -211,25 +216,24 @@ export function resolve_download_context_sync(
   const download_url = item.finalUrl || item.url;
   const download_site = extract_hostname(download_url);
 
-  const tab_id = get_download_tab_id(item);
-  if (tab_id !== undefined) {
-    const tab_ctx = memory_tab_sources[tab_id];
-    if (tab_ctx?.entry_site) {
-      return build_context_from_urls(
-        item.id,
-        download_url,
-        tab_ctx.entry_site,
-        tab_ctx.entry_page_url,
-        tab_ctx.source_page_title,
-        "navigation_chain",
-        "high"
-      );
-    }
+  const referrer = item.referrer ?? "";
+  const referrer_site = extract_hostname(referrer);
+
+  // Browsers cut a cross-origin referrer to the origin, or drop it. The click has the page.
+  const click = find_direct_click(item, referrer_site);
+  if (click) {
+    return build_context_from_urls(
+      item.id,
+      download_url,
+      click.from_site,
+      click.from_page_url,
+      click.from_page_title,
+      // not "link_click": that marks a source the user confirmed
+      "referrer",
+      "medium"
+    );
   }
 
-  const referrer = item.referrer ?? "";
-
-  const referrer_site = extract_hostname(referrer);
   if (referrer_site) {
     return build_context_from_urls(
       item.id,
@@ -257,40 +261,11 @@ export async function resolve_download_context(
   item: chrome.downloads.DownloadItem
 ): Promise<DownloadContext> {
   const sync_context = resolve_download_context_sync(item);
-  if (
-    sync_context.attribution_method === "navigation_chain" &&
-    sync_context.attribution_confidence === "high"
-  ) {
-    return sync_context;
-  }
-
-  const download_url = item.finalUrl || item.url;
-  const download_site = extract_hostname(download_url);
-
-  const tab_id = get_download_tab_id(item);
-  if (tab_id !== undefined) {
-    try {
-      const tab = await chrome.tabs.get(tab_id);
-      const tab_site = extract_hostname(tab.url ?? "");
-      if (tab.url?.startsWith("http") && tab_site) {
-        return build_context_from_urls(
-          item.id,
-          download_url,
-          tab_site,
-          tab.url,
-          tab.title ?? "",
-          "navigation_chain",
-          "high"
-        );
-      }
-    } catch {
-      // tab may be closed
-    }
-  }
-
   if (sync_context.attribution_method !== "download_url_fallback") {
     return sync_context;
   }
+
+  const { download_url, download_site } = sync_context;
 
   const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   for (const tab of tabs) {
@@ -315,30 +290,38 @@ export async function resolve_download_context(
   return sync_context;
 }
 
+/**
+ * The inquiry site a download came from, or undefined. File hosts often serve the
+ * bytes from another host or a blob: URL, so the page and the first URL count too.
+ */
+export function find_inquiry_host(item: chrome.downloads.DownloadItem): string | undefined {
+  const inquiry_sites = (memory_settings ?? default_settings).attribution.inquiry_sites;
+  return [item.referrer, item.url, item.finalUrl]
+    .map((url) => extract_hostname(url ?? ""))
+    .find((site) => is_inquiry_site(site, inquiry_sites));
+}
+
 export async function store_attribution_candidates_for_download(
   item: chrome.downloads.DownloadItem
 ): Promise<void> {
   const settings = memory_settings ?? (await get_settings());
-  const download_site = extract_hostname(item.finalUrl || item.url);
+  const host_site = find_inquiry_host(item);
 
-  if (!settings.attribution.inquiry_enabled) {
-    return;
-  }
-  if (!is_inquiry_site(download_site, settings.attribution.inquiry_sites)) {
+  if (!settings.attribution.inquiry_enabled || !host_site) {
     return;
   }
 
   memory_pending = prune_pending(memory_pending);
   const candidates = build_attribution_candidates(
     item.finalUrl || item.url,
-    download_site,
+    host_site,
     item.referrer ?? "",
     memory_pending,
     memory_tab_sources,
     settings.attribution.pending_ttl_minutes * 60 * 1000
   );
 
-  const confirmed_sites = await get_confirmed_source_sites(download_site);
+  const confirmed_sites = await get_confirmed_source_sites(host_site);
   await save_attribution_candidates(
     item.id,
     preselect_confirmed_candidate(candidates, confirmed_sites)

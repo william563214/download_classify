@@ -15,7 +15,12 @@ import type {
   DownloadRecord,
   PendingClassification,
 } from "../shared/types";
-import { resolve_download_context, store_attribution_candidates_for_download, refresh_settings_cache } from "./attribution";
+import {
+  find_inquiry_host,
+  refresh_settings_cache,
+  resolve_download_context,
+  store_attribution_candidates_for_download,
+} from "./attribution";
 import { classify_download } from "./classifier";
 import { maybe_prompt_after_download } from "./unclassified-prompt";
 import { is_unclassified_result } from "../shared/unclassified";
@@ -50,6 +55,17 @@ export async function refresh_download_cache(): Promise<void> {
   await init_download_cache();
 }
 
+/**
+ * The stored record of this very download. Browsers reuse download ids after the
+ * history is cleared, so the id alone may point at an older, unrelated download.
+ */
+export async function get_record_for_item(
+  item: chrome.downloads.DownloadItem
+): Promise<DownloadRecord | null> {
+  const record = await get_download_record(item.id);
+  return record?.started_at === new Date(item.startTime).toISOString() ? record : null;
+}
+
 function build_record_from_item(
   item: chrome.downloads.DownloadItem,
   pending: PendingClassification | undefined,
@@ -64,6 +80,7 @@ function build_record_from_item(
 
   return {
     ...context,
+    host_site: existing?.host_site ?? find_inquiry_host(item),
     filename: extract_basename(item.filename),
     original_filename: original_basename,
     category: classification?.category ?? existing?.category ?? t("categoryOthers"),
@@ -91,7 +108,10 @@ async function finalize_completed_download(
   record: DownloadRecord
 ): Promise<void> {
   await store_attribution_candidates_for_download(item);
-  await maybe_prompt_after_download(record);
+  // another extension may start hundreds of downloads; those wait in the popup list
+  if (!item.byExtensionId) {
+    await maybe_prompt_after_download(record);
+  }
 }
 
 export function register_download_handlers(ready: Promise<void>): void {
@@ -160,36 +180,29 @@ async function apply_download_filename(
 }
 
 async function handle_download_created(item: chrome.downloads.DownloadItem): Promise<void> {
-  const existing = await get_download_record(item.id);
+  const existing = await get_record_for_item(item);
   if (existing?.state === "complete") {
     return;
   }
 
-  const pending = pending_classifications.get(item.id);
-  const context = pending?.context ?? (await resolve_download_context(item));
-
-  if (!pending) {
-    const original_basename = extract_basename(item.filename);
-    const classification = classify_download({
-      context,
-      filename: original_basename,
-      rules: memory_rules,
-      site_rules: memory_site_rules,
-      extension_rules: memory_extension_rules,
-    });
-    pending_classifications.set(item.id, {
-      context,
-      classification,
-      original_basename,
-    });
+  if (!pending_classifications.has(item.id)) {
+    const context = await resolve_download_context(item);
+    // onDeterminingFilename may have classified it meanwhile, with the real filename
+    if (!pending_classifications.has(item.id)) {
+      const original_basename = extract_basename(item.filename);
+      const classification = classify_download({
+        context,
+        filename: original_basename,
+        rules: memory_rules,
+        site_rules: memory_site_rules,
+        extension_rules: memory_extension_rules,
+      });
+      pending_classifications.set(item.id, { context, classification, original_basename });
+    }
   }
 
-  const record = build_record_from_item(
-    item,
-    pending_classifications.get(item.id),
-    existing,
-    context
-  );
+  const pending = pending_classifications.get(item.id)!;
+  const record = build_record_from_item(item, pending, existing, pending.context);
 
   await upsert_download_record(record);
 
@@ -207,9 +220,11 @@ async function handle_download_changed(delta: chrome.downloads.DownloadDelta): P
     return;
   }
 
-  const existing = await get_download_record(download_id);
+  const existing = await get_record_for_item(current);
   const pending = pending_classifications.get(download_id);
-  const context = pending?.context ?? (await resolve_download_context(current));
+  // The worker may have restarted since the download began; the stored context still
+  // holds the source it was filed under, while the click behind it may have expired.
+  const context = pending?.context ?? existing ?? (await resolve_download_context(current));
 
   const record = build_record_from_item(current, pending, existing, context);
 

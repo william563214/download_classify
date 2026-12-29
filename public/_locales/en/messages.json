@@ -26,6 +26,12 @@
 
   "errorHostRequired": { "message": "Please enter a domain" },
   "errorFolderRequired": { "message": "Please enter a target folder" },
+  "errorFolderInvalid": {
+    "message": "Target folder \"$1$\" cannot be used: enter a path inside the download folder, without a drive letter or ..",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "errorNoAttributionCandidates": { "message": "No attribution candidates available" },
   "errorDownloadNotFound": { "message": "Download record not found" },
   "errorMatchersRequired": { "message": "Select at least one match condition" },
