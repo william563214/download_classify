@@ -22,6 +22,14 @@ describe("normalize_host_input", () => {
     ["https://*.例え.jp:8080/", "*.xn--r8jz45g.jp"],
     ["[::1]:8080", "[::1]"],
     [".fantia.jp", "fantia.jp"],
+    ["https://https://fantia.jp/", "fantia.jp"],
+    ["https:/fantia.jp/", "fantia.jp"],
+    ["https//fantia.jp/", "fantia.jp"],
+    ["https:///fantia.jp/", "fantia.jp"],
+    ["//fantia.jp/x", "fantia.jp"],
+    ["fantia.jp.", "fantia.jp"],
+    ["https://fantia.jp.:8080/", "fantia.jp"],
+    ["fantia.jp:/x", "fantia.jp"],
     ["*://*.fantia.jp/*", "*.fantia.jp"],
     ["*://fantia.jp/*", "fantia.jp"],
     ["192.168.1.10:8080", "192.168.1.10"],
@@ -41,7 +49,9 @@ describe("normalize_host_input", () => {
       expect(normalize_host_input(text)).toBe(text);
       expect(is_host_usable(text)).toBe(false);
     }
-    expect(is_host_usable("")).toBe(false);
+    for (const text of ["", "http", "https", "//fantia.jp/x", "https://fantia.jp"]) {
+      expect(is_host_usable(text)).toBe(false);
+    }
     expect(is_host_usable(normalize_host_input("fantia.jp,fanbox.cc"))).toBe(false);
   });
 

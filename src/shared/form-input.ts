@@ -8,10 +8,13 @@ export function normalize_host_input(input: string): string {
   const typed = input.trim();
   const authority = typed
     .toLowerCase()
-    // the scheme of a match pattern can be a wildcard: *://*.example.com/*
-    .replace(/^[a-z*][a-z0-9+.*-]*:\/\//, "")
+    // Schemes, also repeated or mistyped (https:/, https//), and the wildcard scheme of
+    // a match pattern: *://*.example.com/*
+    .replace(/^(?:[a-z*][a-z0-9+.*-]*:\/\/|(?:https?|\*):?\/+|\/+)+/, "")
     .replace(/[/?#].*$/, "")
-    .replace(/^\.+/, "");
+    .replace(/^\.+/, "")
+    // a trailing dot, but not the one of a bare "*."
+    .replace(/([^*])\.(:\d+)?$/, "$1$2");
   const wildcard = authority.startsWith("*.") ? "*." : "";
   const host = authority.slice(wildcard.length);
   const without_port = host.replace(/:\d+$/, "");
@@ -37,10 +40,11 @@ export function normalize_plain_host_input(input: string): string {
 }
 
 export function is_host_usable(host: string): boolean {
-  if (/[\s,]/.test(host) || host === "*.") {
+  // a bare scheme is what remains of a mistyped URL
+  if (/[\s,/]/.test(host) || ["*.", "http", "https"].includes(host)) {
     return false;
   }
-  const hostname = extract_hostname(host.includes("://") ? host : `http://${host}`);
+  const hostname = extract_hostname(`http://${host}`);
   return host.includes("*") || (hostname !== "" && !hostname.includes("%"));
 }
 

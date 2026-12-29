@@ -31,7 +31,12 @@ async function load_caches(): Promise<void> {
     // downloads can still be classified without the remembered clicks and tabs
     console.error("loading attribution data failed", error);
   }
-  await init_download_cache();
+  try {
+    await init_download_cache();
+  } catch (error) {
+    // the download handlers read the rules again before the next download
+    console.error("loading the rules failed", error);
+  }
 }
 
 // MV3 only delivers the event that woke the worker to listeners registered

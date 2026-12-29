@@ -27,6 +27,7 @@ let memory_rules: ClassificationRule[] = [];
 let memory_site_rules: SiteClassificationRule[] = [];
 let memory_extension_rules: ExtensionRule[] = [];
 let memory_rename: RenameOptions = { ...default_rename };
+let cache_loaded = false;
 
 export function get_pending_classification(download_id: number): PendingClassification | undefined {
   return pending_classifications.get(download_id);
@@ -44,6 +45,14 @@ export async function init_download_cache(): Promise<void> {
   memory_extension_rules = extension_rules;
   memory_rename = settings.rename;
   refresh_settings_cache(settings);
+  cache_loaded = true;
+}
+
+/** Retry a failed startup read; empty rules would file downloads into fallback folders. */
+async function ensure_download_cache(): Promise<void> {
+  if (!cache_loaded) {
+    await init_download_cache();
+  }
 }
 
 export async function refresh_download_cache(): Promise<void> {
@@ -111,6 +120,7 @@ export function register_download_handlers(ready: Promise<void>): void {
 
   chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     ready
+      .then(ensure_download_cache)
       .then(() => apply_download_filename(item, suggest))
       .catch((error) => {
         console.error("download classification failed", error);
@@ -121,7 +131,10 @@ export function register_download_handlers(ready: Promise<void>): void {
   });
 
   chrome.downloads.onCreated.addListener((item) => {
-    enqueue(() => handle_download_created(item));
+    enqueue(async () => {
+      await ensure_download_cache();
+      await handle_download_created(item);
+    });
   });
 
   chrome.downloads.onChanged.addListener((delta) => {

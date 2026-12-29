@@ -8,6 +8,7 @@ let release_storage: () => void;
 let fail_storage: (error: Error) => void;
 let prompt_enabled = false;
 let write_error: Error | null = null;
+let failing_rule_reads = 0;
 
 async function session_or_local_write(): Promise<void> {
   if (write_error) {
@@ -29,7 +30,13 @@ vi.mock("../../src/shared/storage", async () => {
       attribution: { ...default_settings.attribution, inquiry_sites: ["mega.test"] },
       unclassified_prompt: { enabled: prompt_enabled },
     }),
-    get_rules: async () => [],
+    get_rules: async () => {
+      if (failing_rule_reads > 0) {
+        failing_rule_reads -= 1;
+        throw new Error("read failed");
+      }
+      return [];
+    },
     get_site_rules: async () => [
       {
         id: "fantia",
@@ -80,6 +87,7 @@ describe("service worker startup", () => {
     listeners = {};
     prompt_enabled = false;
     write_error = null;
+    failing_rule_reads = 0;
     open_window = vi.fn(async () => ({ id: 7 }));
     const event = (name: string) => ({
       addListener: (fn: listener) => (listeners[name] ??= []).push(fn),
@@ -147,6 +155,38 @@ describe("service worker startup", () => {
     listeners.determining[0](item, suggest);
     fail_storage(new Error("storage unavailable"));
     await vi.waitFor(() => expect(suggest).toHaveBeenCalledExactlyOnceWith());
+  });
+
+  it("reads the rules again when they could not be read at startup", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // startup and the first download fail, then storage works again
+    failing_rule_reads = 2;
+    release_storage();
+    await vi.waitFor(() => expect(failing_rule_reads).toBe(1));
+
+    const first = vi.fn();
+    listeners.determining[0](item, first);
+    // never classified with empty rules, which would use a fallback folder
+    await vi.waitFor(() => expect(first).toHaveBeenCalledExactlyOnceWith());
+
+    const second = vi.fn();
+    listeners.determining[0]({ ...item, id: 2 }, second);
+    await vi.waitFor(() =>
+      expect(second).toHaveBeenCalledExactlyOnceWith({
+        filename: "Sites/Fantia/a.bin",
+        conflictAction: "uniquify",
+      })
+    );
+  });
+
+  it("records a download with the rules read again after a failed startup", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    failing_rule_reads = 1;
+    release_storage();
+    await vi.waitFor(() => expect(failing_rule_reads).toBe(0));
+
+    listeners.created[0](item);
+    await vi.waitFor(() => expect(records.get(1)?.matched_rule_id).toBe("site:fantia"));
   });
 
   it("still prompts when the attribution candidates cannot be stored", async () => {

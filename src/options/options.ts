@@ -39,6 +39,11 @@ let stored_site_rules: SiteClassificationRule[] = [];
 let stored_extension_rules: ExtensionRule[] = [];
 let stored_settings: FormSettings | null = null;
 
+/** Imported entries are accepted as they are, like stored ones. */
+let imported_rules: ClassificationRule[] = [];
+let imported_site_rules: SiteClassificationRule[] = [];
+let imported_extension_rules: ExtensionRule[] = [];
+
 function generate_id(): string {
   return `rule_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -437,7 +442,7 @@ function show_save_status(message: string, ok: boolean): void {
   }
 }
 
-/** Message for the first new entry that could never work; entries already stored are left alone. */
+/** Message for the first new entry that could never work; stored and imported ones are left alone. */
 function find_input_error(settings: FormSettings): string | null {
   const hosts_of = (
     rules: ClassificationRule[],
@@ -457,7 +462,11 @@ function find_input_error(settings: FormSettings): string | null {
     ...extension_rules.map((rule) => rule.extension),
   ];
 
-  const known_hosts = hosts_of(stored_rules, stored_site_rules, stored_settings);
+  const known_rules = [...stored_rules, ...imported_rules];
+  const known_site_rules = [...stored_site_rules, ...imported_site_rules];
+  const known_extension_rules = [...stored_extension_rules, ...imported_extension_rules];
+
+  const known_hosts = hosts_of(known_rules, known_site_rules, stored_settings);
   const bad_host = hosts_of(current_rules, current_site_rules, settings).find(
     (host) => !known_hosts.includes(host) && !is_host_usable(host)
   );
@@ -465,7 +474,7 @@ function find_input_error(settings: FormSettings): string | null {
     return bad_host ? t("errorHostInvalid", bad_host) : t("errorHostRequired");
   }
 
-  const known_extensions = extensions_of(stored_rules, stored_extension_rules);
+  const known_extensions = extensions_of(known_rules, known_extension_rules);
   const bad_extension = extensions_of(current_rules, current_extension_rules).find(
     (extension) => !known_extensions.includes(extension) && !is_extension_usable(extension)
   );
@@ -473,7 +482,7 @@ function find_input_error(settings: FormSettings): string | null {
     return t("errorExtensionInvalid", bad_extension);
   }
 
-  const known_folders = [...stored_rules, ...stored_site_rules, ...stored_extension_rules].map(
+  const known_folders = [...known_rules, ...known_site_rules, ...known_extension_rules].map(
     (rule) => rule.target_folder
   );
   const bad_folder = [...current_rules, ...current_site_rules, ...current_extension_rules].find(
@@ -565,12 +574,15 @@ async function import_rules_json(file: File): Promise<void> {
   collect_all_from_dom();
   if (payload.rules) {
     current_rules = payload.rules;
+    imported_rules = payload.rules;
   }
   if (payload.site_rules) {
     current_site_rules = payload.site_rules;
+    imported_site_rules = payload.site_rules;
   }
   if (payload.extension_rules) {
     current_extension_rules = payload.extension_rules;
+    imported_extension_rules = payload.extension_rules;
   }
 
   render_all_rules();

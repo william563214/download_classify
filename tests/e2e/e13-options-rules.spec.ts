@@ -393,3 +393,31 @@ test("E13 a page that failed to load cannot erase the rules", async () => {
   }
   await expect(options.locator("#import-rules-file")).toBeDisabled();
 });
+
+test("E13 a backup with blank or odd entries imports unchanged", async () => {
+  const backup = {
+    rules: [],
+    site_rules: [
+      make_site_rule("good", "good.test", "Good"),
+      make_site_rule("blank", "", "Sites"),
+      make_site_rule("odd", "one.test, two.test", "C:\\Old"),
+    ],
+    extension_rules: [
+      { name: "none", extension: "", target_folder: "NoExtension" },
+      { name: "zip", extension: ".zip", target_folder: "Zip" },
+    ],
+  };
+  await options.locator("#import-rules-file").setInputFiles({
+    name: "rules.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await expect(options.locator(".site-rule-card")).toHaveCount(3);
+
+  // text typed after the import is still checked
+  await options.locator(".site-host").nth(0).fill("a.test, b.test");
+  await save(/a\.test, b\.test/);
+  await options.locator(".site-host").nth(0).fill("good.test");
+  await save(saved);
+  expect(await get_local_storage(service_worker, Object.keys(backup))).toEqual(backup);
+});
