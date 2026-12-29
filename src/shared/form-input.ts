@@ -29,7 +29,8 @@ export function normalize_host_input(input: string): string {
     return wildcard + without_port;
   }
 
-  const hostname = extract_hostname(`http://${host}`);
+  // the parser turns a full-width stop into a dot
+  const hostname = extract_hostname(`http://${host}`).replace(/\.+$/, "");
   // Chromium escapes characters that cannot be in a host instead of rejecting them
   return hostname && !hostname.includes("%") ? wildcard + hostname : typed;
 }
@@ -41,7 +42,7 @@ export function normalize_plain_host_input(input: string): string {
 
 export function is_host_usable(host: string): boolean {
   // a bare scheme is what remains of a mistyped URL
-  if (/[\s,/]/.test(host) || ["*.", "http", "https"].includes(host)) {
+  if (/[\s,;/]|\.$/.test(host) || ["*.", "http", "https"].includes(host)) {
     return false;
   }
   const hostname = extract_hostname(`http://${host}`);

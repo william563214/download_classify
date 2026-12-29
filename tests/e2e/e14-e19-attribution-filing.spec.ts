@@ -388,3 +388,127 @@ test("E19 downloads of other extensions are recorded without a prompt", async ()
     fs.rmSync(other_extension_dir, { recursive: true, force: true });
   }
 });
+
+test("E20 the default choice for direct links from two sites keeps each site", async () => {
+  const { context, service_worker, user_data_dir, extension_id } =
+    await launch_extension_context();
+  try {
+    await seed_storage(context, extension_id, { ...empty_rules, settings: settings(true) });
+    const checked = 'input[name="attribution-choice"]:checked';
+    const save_default = async (site: string, count: number) => {
+      const classify = await wait_for_classify_page(context);
+      await expect(classify.locator(checked)).toHaveValue(new RegExp(`^${site}::`));
+      await classify.locator("#save-rule").click();
+      await expect
+        .poll(async () => (await get_local_storage(service_worker, ["rules"])).rules)
+        .toHaveLength(count);
+      await expect.poll(() => find_classify_pages(context).length).toBe(0);
+    };
+    for (const [index, site] of (["blog", "forum"] as const).entries()) {
+      const page = await context.newPage();
+      await page.goto(mock_hosts[site]);
+      await page.locator("#inquiry-link").click();
+      // the first rule must not classify the second download, or no window would open
+      await save_default(`${site}.test`, index + 1);
+    }
+    const sites = (await get_download_records(service_worker)).map((item) => item.attributed_site);
+    expect(sites.sort()).toEqual(["blog.test", "forum.test"]);
+    expect((await get_local_storage(service_worker, ["rules"])).rules).toMatchObject([
+      { target_folder: "Sites/blog.test", matchers: { source_site: ["blog.test"] } },
+      { target_folder: "Sites/forum.test", matchers: { source_site: ["forum.test"] } },
+    ]);
+
+    // a page of the file host: nobody chose blog.test or forum.test there
+    const page = await open_mega_from_forum(context);
+    await page.locator("#download-link").click();
+    await save_default("mega.test", 3);
+  } finally {
+    await context.close();
+    fs.rmSync(user_data_dir, { recursive: true, force: true });
+  }
+});
+
+test("E20 an explicit choice is preselected on the file host, not for a direct link", async () => {
+  const { context, user_data_dir, extension_id } = await launch_extension_context();
+  try {
+    await seed_storage(context, extension_id, { ...empty_rules, settings: settings(false) });
+    const blog_radio = 'input[name="attribution-choice"][value^="blog.test::"]';
+    const page = await context.newPage();
+    for (const preselected of [false, true]) {
+      await page.goto(mock_hosts.blog);
+      await page.locator("#outbound-link").click();
+      await page.waitForURL(/mega\.test/);
+      await page.locator("#download-link").click();
+      const classify = await wait_for_classify_page(context);
+      await expect(classify.locator(blog_radio)).toBeChecked({ checked: preselected });
+      await classify.locator(blog_radio).check();
+      await classify.locator("#confirm-attribution").click();
+      await expect(classify.locator(blog_radio)).toHaveCount(0);
+      await classify.close();
+    }
+    await page.goto(mock_hosts.forum);
+    await page.locator("#inquiry-link").click();
+    const classify = await wait_for_classify_page(context);
+    await expect(classify.locator(forum_radio)).toBeChecked();
+  } finally {
+    await context.close();
+    fs.rmSync(user_data_dir, { recursive: true, force: true });
+  }
+});
+
+test("E21 a file link redirected to a waiting page is not filed under the forum", async () => {
+  const { context, service_worker, user_data_dir, extension_id } =
+    await launch_extension_context();
+  try {
+    await seed_storage(context, extension_id, {
+      ...empty_rules,
+      site_rules: [site_rule("forum.test", "Sites/Forum")],
+      settings: settings(true),
+    });
+    const page = await context.newPage();
+    await page.goto(mock_hosts.forum);
+    await page.locator("#gated-link").click();
+    await page.waitForURL(/\/wait$/);
+    await page.locator("#grant").click();
+    const [record] = await wait_for_complete(service_worker);
+    // the premise: the file came from the address the forum links to
+    expect(record.download_url).toBe(`${mock_hosts.mega}gated-file`);
+    expect(record.attributed_site).toBe("mega.test");
+    expect(record.target_folder).not.toBe("Sites/Forum");
+  } finally {
+    await context.close();
+    fs.rmSync(user_data_dir, { recursive: true, force: true });
+  }
+});
+
+test("E22 a middle click on a file link uses the page it was made on", async () => {
+  const { context, service_worker, user_data_dir, extension_id } =
+    await launch_extension_context();
+  try {
+    await seed_storage(context, extension_id, { ...empty_rules, settings: settings(false) });
+    const page = await context.newPage();
+    const pages = [`${mock_hosts.forum}?post=1`, `${mock_hosts.forum}?post=2`, mock_hosts.blog];
+    for (const [index, url] of pages.entries()) {
+      await page.goto(url);
+      await page.locator("#direct-link").click({ button: index ? "middle" : "left" });
+      const records = await wait_for_complete(service_worker, index + 1);
+      expect(records.map((item) => item.attributed_page_url).sort()).toEqual(
+        pages.slice(0, index + 1).sort()
+      );
+    }
+
+    // a right click only opens a menu
+    const clicks = () =>
+      service_worker.evaluate(async () => {
+        const stored = await chrome.storage.session.get("pending_attributions");
+        return (stored.pending_attributions as unknown[]).length;
+      });
+    const before = await clicks();
+    await page.locator("#direct-link").click({ button: "right" });
+    await delay(500);
+    expect(await clicks()).toBe(before);
+  } finally {
+    await context.close();
+    fs.rmSync(user_data_dir, { recursive: true, force: true });
+  }
+});

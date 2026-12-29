@@ -19,7 +19,7 @@
 | 分類規則與設定 | `chrome.storage.local` | 網站分類、自定義規則、檔名與歸因設定 |
 | 下載紀錄索引（含下載網址、來源頁面的網址與標題） | IndexedDB | 最近下載、統計、詢問頁資料 |
 | 外連點擊暫存 | `chrome.storage.session` | 歸因候選（有效期限可設定） |
-| 分頁導覽脈絡 | `chrome.storage.session` | 下載來源解析與歸因候選 |
+| 分頁導覽脈絡（含分頁正在載入的網址） | `chrome.storage.session` | 下載來源解析與歸因候選 |
 | 歸因候選清單 | `chrome.storage.session` | 歸因詢問網站下載完成時的選項 |
 | 已略過詢問的下載 ID | `chrome.storage.session` | 避免重複彈窗 |
 

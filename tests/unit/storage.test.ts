@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DownloadRecord } from "../../src/shared/types";
 
 const quota_error = new Error("QUOTA_BYTES quota exceeded");
 type callback = (result?: Record<string, unknown>) => void;
@@ -44,6 +45,29 @@ describe("storage errors", () => {
     });
     const { init_storage } = await import("../../src/shared/storage");
     await expect(init_storage()).resolves.toBeUndefined();
+  });
+
+  it("reports a record write that is aborted at commit", async () => {
+    const abort_error = new Error("aborted");
+    const tx = {
+      error: abort_error,
+      onabort: undefined as (() => void) | undefined,
+      objectStore: () => ({ put: () => queueMicrotask(() => tx.onabort?.()) }),
+    };
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const request: { onsuccess?: () => void; result: object } = {
+          result: { transaction: () => tx },
+        };
+        queueMicrotask(() => request.onsuccess?.());
+        return request;
+      },
+    });
+    const { upsert_download_record } = await import("../../src/shared/storage");
+    const pending = new Promise((resolve) => setTimeout(() => resolve("never settled"), 20));
+    await expect(
+      Promise.race([upsert_download_record({ download_id: 1 } as DownloadRecord), pending])
+    ).rejects.toThrow("aborted");
   });
 
   it("still starts when the records cannot be opened, and opens them again later", async () => {

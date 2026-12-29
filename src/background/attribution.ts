@@ -9,10 +9,12 @@ import {
   get_settings,
   get_tab_referrers,
   get_tab_sources,
+  get_tab_starts,
   save_attribution_candidates,
   save_pending_attributions,
   save_tab_referrers,
   save_tab_sources,
+  save_tab_starts,
 } from "../shared/storage";
 import type {
   AppSettings,
@@ -36,6 +38,8 @@ type NavigationDetails = chrome.webNavigation.WebNavigationFramedCallbackDetails
 let memory_pending: PendingAttribution[] = [];
 let memory_tab_sources: Record<number, TabSourceInfo> = {};
 let memory_tab_referrers: Record<number, string> = {};
+/** Address each tab is loading, before redirects. */
+let memory_tab_starts: Record<number, string> = {};
 let memory_settings: AppSettings | null = null;
 
 export async function init_attribution_cache(): Promise<void> {
@@ -43,6 +47,7 @@ export async function init_attribution_cache(): Promise<void> {
   memory_pending = await get_pending_attributions();
   memory_tab_sources = await get_tab_sources();
   memory_tab_referrers = await get_tab_referrers();
+  memory_tab_starts = await get_tab_starts();
 }
 
 export function refresh_settings_cache(settings: AppSettings): void {
@@ -64,6 +69,10 @@ async function persist_tab_sources(): Promise<void> {
 
 async function persist_tab_referrers(): Promise<void> {
   await save_tab_referrers(memory_tab_referrers);
+}
+
+async function persist_tab_starts(): Promise<void> {
+  await save_tab_starts(memory_tab_starts);
 }
 
 function reset_tab_context(tab_id: number, url: string): TabSourceInfo {
@@ -133,17 +142,35 @@ export async function record_tab_opener(tab: chrome.tabs.Tab): Promise<void> {
   }
 }
 
+export async function record_navigation_start(
+  details: Pick<NavigationDetails, "frameId" | "tabId" | "url">
+): Promise<void> {
+  if (details.frameId !== 0 || details.tabId < 0) {
+    return;
+  }
+  memory_tab_starts[details.tabId] = details.url;
+  await persist_tab_starts();
+}
+
 export async function record_navigation(details: NavigationDetails): Promise<void> {
   if (details.frameId !== 0 || details.tabId < 0) {
     return;
   }
 
-  const opening_clicks = memory_pending.filter((item) => item.to_url === details.url);
+  const start_url = memory_tab_starts[details.tabId];
+  delete memory_tab_starts[details.tabId];
+  // a redirect commits another address than the one that was clicked
+  const opening_clicks = memory_pending.filter(
+    (item) => item.to_url === details.url || item.to_url === start_url
+  );
   if (opening_clicks.length) {
     for (const item of opening_clicks) {
       item.opened_page = true;
     }
     await persist_pending();
+  }
+  if (start_url !== undefined) {
+    await persist_tab_starts();
   }
 
   const transition = details.transitionType;
@@ -340,7 +367,11 @@ export async function store_attribution_candidates_for_download(
     settings.attribution.pending_ttl_minutes * 60 * 1000
   );
 
-  const confirmed_sites = await get_confirmed_source_sites(host_site, record.download_site);
+  // a source that is not the file host itself came from this download and stays first
+  const is_recorded_as_host = [host_site, record.download_site].includes(record.attributed_site);
+  const confirmed_sites = is_recorded_as_host
+    ? await get_confirmed_source_sites(host_site, record.download_site)
+    : [];
   await save_attribution_candidates(
     item.id,
     preselect_confirmed_candidate(
@@ -359,9 +390,15 @@ export function register_attribution_listeners(ready: Promise<void>): void {
     void ready.then(() => {
       delete memory_tab_sources[tab_id];
       delete memory_tab_referrers[tab_id];
+      delete memory_tab_starts[tab_id];
       void persist_tab_sources();
       void persist_tab_referrers();
+      void persist_tab_starts();
     });
+  });
+
+  chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+    void ready.then(() => record_navigation_start(details));
   });
 
   chrome.webNavigation.onCommitted.addListener((details) => {

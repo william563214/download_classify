@@ -14,6 +14,7 @@ export const mock_hosts = {
   fanbox: `http://fanbox.test:${mock_port}/`,
   mega: `http://mega.test:${mock_port}/`,
   forum: `http://forum.test:${mock_port}/`,
+  blog: `http://blog.test:${mock_port}/`,
 } as const;
 
 const host_resolver_rules = [
@@ -21,6 +22,7 @@ const host_resolver_rules = [
   `MAP fanbox.test 127.0.0.1`,
   `MAP mega.test 127.0.0.1`,
   `MAP forum.test 127.0.0.1`,
+  `MAP blog.test 127.0.0.1`,
   `MAP cdn.test 127.0.0.1`,
   `MAP *.fanbox.test 127.0.0.1`,
 ].join(",");

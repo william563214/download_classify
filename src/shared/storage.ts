@@ -174,6 +174,15 @@ export async function save_tab_referrers(referrers: Record<number, string>): Pro
   await set_session(storage_keys.tab_referrers, referrers);
 }
 
+export async function get_tab_starts(): Promise<Record<number, string>> {
+  const starts = await get_session<Record<number, string>>(storage_keys.tab_starts);
+  return starts ?? {};
+}
+
+export async function save_tab_starts(starts: Record<number, string>): Promise<void> {
+  await set_session(storage_keys.tab_starts, starts);
+}
+
 export async function upsert_download_record(record: DownloadRecord): Promise<void> {
   const db = await open_db();
   await new Promise<void>((resolve, reject) => {
@@ -181,6 +190,8 @@ export async function upsert_download_record(record: DownloadRecord): Promise<vo
     tx.objectStore(records_store).put(record);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    // a transaction that fails at commit, such as on a full disk, only fires abort
+    tx.onabort = () => reject(tx.error);
   });
 }
 

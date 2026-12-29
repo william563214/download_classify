@@ -117,7 +117,15 @@ export function lead_with_recorded_source(
   const id = candidate_id(recorded.attributed_site, recorded.attributed_page_url);
   const match = candidates.find((item) => item.id === id);
   if (match) {
-    return [match, ...candidates.filter((item) => item !== match)];
+    // Keep the recorded method: "link_click" would mark the default choice as one the user made.
+    return [
+      {
+        ...match,
+        method: recorded.attribution_method,
+        confidence: recorded.attribution_confidence,
+      },
+      ...candidates.filter((item) => item !== match),
+    ];
   }
   if (!recorded.attributed_site) {
     return candidates;

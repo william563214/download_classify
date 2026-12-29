@@ -11,6 +11,7 @@ let fail_storage: (error: Error) => void;
 let prompt_enabled = false;
 let write_error: Error | null = null;
 let failing_rule_reads = 0;
+let tab_starts: Record<number, string> = {};
 
 async function session_or_local_write(): Promise<void> {
   if (write_error) {
@@ -20,6 +21,9 @@ async function session_or_local_write(): Promise<void> {
 
 vi.mock("../../src/shared/storage", async () => {
   const { default_settings } = await import("../../src/shared/constants");
+  const { select_confirmed_source_sites } = await vi.importActual<
+    typeof import("../../src/shared/storage")
+  >("../../src/shared/storage");
   return {
     init_storage: () =>
       new Promise<void>((resolve, reject) => {
@@ -66,11 +70,16 @@ vi.mock("../../src/shared/storage", async () => {
     get_pending_attributions: async () => [],
     get_tab_sources: async () => ({}),
     get_tab_referrers: async () => ({}),
+    get_tab_starts: async () => ({ ...tab_starts }),
+    save_tab_starts: async (starts: Record<number, string>) => {
+      tab_starts = { ...starts };
+    },
     save_attribution_candidates: async (id: number, candidates: AttributionCandidate[]) => {
       await session_or_local_write();
       saved_candidates.set(id, candidates);
     },
-    get_confirmed_source_sites: async () => [],
+    get_confirmed_source_sites: async (host: string, download_site: string) =>
+      select_confirmed_source_sites([...records.values()], host, download_site),
     save_settings: async () => undefined,
     get_all_download_ids: async () => new Set(records.keys()),
     save_site_rules: session_or_local_write,
@@ -83,6 +92,25 @@ vi.mock("../../src/shared/storage", async () => {
     upsert_download_record: async (record: DownloadRecord) => {
       records.set(record.download_id, record);
     },
+    update_download_attribution: async (
+      id: number,
+      attributed_site: string,
+      attributed_page_url: string,
+      attributed_page_title: string,
+      attribution_method: DownloadRecord["attribution_method"],
+      attribution_confidence: DownloadRecord["attribution_confidence"]
+    ) => {
+      await session_or_local_write();
+      records.set(id, {
+        ...records.get(id)!,
+        attributed_site,
+        attributed_page_url,
+        attributed_page_title,
+        attribution_method,
+        attribution_confidence,
+      });
+    },
+    mark_attribution_inquiry_dismissed: async () => undefined,
   };
 });
 
@@ -113,6 +141,7 @@ describe("service worker startup", () => {
     prompt_enabled = false;
     write_error = null;
     failing_rule_reads = 0;
+    tab_starts = {};
     const event = (name: string) => ({
       addListener: (fn: listener) => (listeners[name] ??= []).push(fn),
     });
@@ -128,7 +157,10 @@ describe("service worker startup", () => {
         onRemoved: event("tab_removed"),
         query: query_tabs,
       },
-      webNavigation: { onCommitted: event("committed") },
+      webNavigation: {
+        onBeforeNavigate: event("before_navigate"),
+        onCommitted: event("committed"),
+      },
       windows: { onRemoved: event("window_removed"), create: create_window },
       runtime: {
         onInstalled: event("installed"),
@@ -141,6 +173,7 @@ describe("service worker startup", () => {
 
   it("registers every listener before storage is ready", () => {
     expect(Object.keys(listeners).sort()).toEqual([
+      "before_navigate",
       "changed",
       "committed",
       "created",
@@ -417,6 +450,109 @@ describe("service worker startup", () => {
     expect(saved_candidates.get(1)).toContainEqual(expect.objectContaining({ site: "forum.test" }));
   });
 
+  /** Loads a page the way the browser does; it may commit another address after a redirect. */
+  const navigation_started = (url: string, fields = {}) =>
+    listeners.before_navigate?.[0]({ frameId: 0, tabId: 5, url, ...fields });
+  const restart_worker = async () => {
+    await settle();
+    vi.resetModules();
+    listeners = {};
+    await import("../../src/background/service-worker");
+    release_storage();
+  };
+
+  it("does not reuse a click whose link was redirected to a page", async () => {
+    release_storage();
+    click("forum.test", mega_file.url);
+    navigation_started(mega_file.url);
+    // frames and other tabs do not replace the address this tab started from
+    navigation_started("https://ads.test/", { frameId: 3 });
+    navigation_started("https://other.test/", { tabId: 6 });
+    page_loaded("https://mega.nz/wait/1");
+    const { record } = await run_download({ ...mega_file, referrer: "" });
+    expect(record.attributed_site).toBe("mega.nz");
+  });
+
+  it("remembers where a tab started when the worker restarts before the page loads", async () => {
+    release_storage();
+    navigation_started(mega_file.url);
+    await restart_worker();
+    click("forum.test", mega_file.url);
+    page_loaded("https://mega.nz/wait/1");
+    const { record } = await run_download({ ...mega_file, referrer: "" });
+    expect(record.attributed_site).toBe("mega.nz");
+    await settle();
+    expect(tab_starts).toEqual({});
+  });
+
+  it("keeps the click of a direct link, which starts a navigation but loads no page", async () => {
+    release_storage();
+    click("forum.test", mega_file.url);
+    navigation_started(mega_file.url);
+    // the next page in the same tab
+    navigation_started("https://other.test/");
+    page_loaded("https://other.test/");
+    const { record } = await run_download({ ...mega_file, referrer: "" });
+    expect(record.attributed_site).toBe("forum.test");
+  });
+
+  it("forgets where a tab started when it closes", async () => {
+    release_storage();
+    navigation_started(mega_file.url);
+    await vi.waitFor(() => expect(tab_starts).toEqual({ 5: mega_file.url }));
+    listeners.tab_removed[0](5);
+    await vi.waitFor(() => expect(tab_starts).toEqual({}));
+  });
+
+  const confirm = (download_id: number, site?: string) => {
+    const candidates = saved_candidates.get(download_id)!;
+    const choice = site ? candidates.find((item) => item.site === site)! : candidates[0];
+    return send({ type: "CONFIRM_ATTRIBUTION", download_id, selected_attribution_id: choice.id });
+  };
+
+  it("does not treat the default choice of a direct link as a confirmed source", async () => {
+    release_storage();
+    click("blog.test", mega_file.url);
+    await run_download({ ...mega_file, referrer: "" });
+    expect(await confirm(1)).toMatchObject({ ok: true });
+    expect(records.get(1)).toMatchObject({
+      attributed_site: "blog.test",
+      attribution_method: "referrer",
+      attribution_confidence: "medium",
+    });
+
+    const second = "https://mega.nz/b.zip";
+    click("forum.test", second);
+    await run_download({ id: 2, url: second, finalUrl: second, referrer: "" });
+    expect(saved_candidates.get(2)?.[0].site).toBe("forum.test");
+    await confirm(2);
+    expect(records.get(2)?.attributed_site).toBe("forum.test");
+
+    // from a page of the file host, neither forum was ever chosen by the user
+    click("forum.test", "https://mega.nz/file/3");
+    await run_download({ ...mega_file, id: 3, referrer: "https://mega.nz/" });
+    expect(saved_candidates.get(3)?.[0].site).toBe("mega.nz");
+  });
+
+  it("uses a source the user chose only for downloads recorded under the file host", async () => {
+    release_storage();
+    click("blog.test", "https://mega.nz/file/1");
+    await run_download({ ...mega_file, referrer: "https://mega.nz/" });
+    await confirm(1, "blog.test");
+    expect(records.get(1)?.attribution_method).toBe("link_click");
+
+    // downloaded from the file host's page again
+    await run_download({ ...mega_file, id: 2, referrer: "https://mega.nz/" });
+    expect(saved_candidates.get(2)?.[0].site).toBe("blog.test");
+    expect(records.get(2)?.attributed_site).toBe("mega.nz");
+
+    // a direct link already names its page
+    const third = "https://mega.nz/c.zip";
+    click("forum.test", third);
+    await run_download({ id: 3, url: third, finalUrl: third, referrer: "" });
+    expect(saved_candidates.get(3)?.[0].site).toBe("forum.test");
+  });
+
   it("asks when the file host page sends no referrer and links to another host", async () => {
     release_storage();
     click("forum.test", "https://www.mediafire.com/file/1");
@@ -536,5 +672,15 @@ describe("service worker startup", () => {
         payload: { download_id: 1, name: "A", target_folder: "A", priority: 1, use_download_site: true },
       })
     ).resolves.toEqual({ ok: false, error: "儲存失敗" });
+    saved_candidates.set(1, [{ id: "a", site: "a.test" } as AttributionCandidate]);
+    const reply = send({
+      type: "CONFIRM_ATTRIBUTION",
+      download_id: 1,
+      selected_attribution_id: "a",
+    });
+    await expect(Promise.race([reply, settle().then(() => "no reply")])).resolves.toEqual({
+      ok: false,
+      error: "儲存失敗",
+    });
   });
 });

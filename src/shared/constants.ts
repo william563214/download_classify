@@ -13,6 +13,7 @@ export const storage_keys = {
   pending_attributions: "pending_attributions",
   tab_sources: "tab_sources",
   tab_referrers: "tab_referrers",
+  tab_starts: "tab_starts",
   dismissed_unclassified: "dismissed_unclassified",
   attribution_candidates: "attribution_candidates",
 } as const;

@@ -93,26 +93,31 @@ export async function save_rule_from_unclassified(
   rules.push(rule);
   await save_rules(rules);
 
-  if (candidate) {
-    await update_download_attribution(
-      payload.download_id,
-      candidate.site,
-      candidate.page_url,
-      candidate.page_title,
-      candidate.method,
-      candidate.confidence
-    );
-    await mark_attribution_inquiry_dismissed(payload.download_id);
-  }
+  // The rule is stored, so a later failure must not ask for a retry that adds it again.
+  try {
+    await init_download_cache();
+    if (candidate) {
+      await update_download_attribution(
+        payload.download_id,
+        candidate.site,
+        candidate.page_url,
+        candidate.page_title,
+        candidate.method,
+        candidate.confidence
+      );
+      await mark_attribution_inquiry_dismissed(payload.download_id);
+    }
 
-  await mark_download_classified(
-    payload.download_id,
-    rule.name,
-    sanitize_folder(rule.target_folder),
-    rule.id
-  );
-  await init_download_cache();
-  await dismiss_unclassified_prompt(payload.download_id);
+    await mark_download_classified(
+      payload.download_id,
+      rule.name,
+      sanitize_folder(rule.target_folder),
+      rule.id
+    );
+    await dismiss_unclassified_prompt(payload.download_id);
+  } catch (error) {
+    console.error("rule saved, but the download record was not updated", error);
+  }
 
   return { ok: true };
 }

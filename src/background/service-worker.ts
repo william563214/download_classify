@@ -91,9 +91,9 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
   }
 
   if (message?.type === "CONFIRM_ATTRIBUTION") {
-    void confirm_attribution_only(message.download_id, message.selected_attribution_id).then(
-      sendResponse
-    );
+    void confirm_attribution_only(message.download_id, message.selected_attribution_id)
+      .catch(save_failed)
+      .then(sendResponse);
     return true;
   }
 

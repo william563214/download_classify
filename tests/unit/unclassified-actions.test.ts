@@ -4,12 +4,19 @@ import type { ClassificationRule, DownloadRecord } from "../../src/shared/types"
 let record: DownloadRecord;
 let rules: ClassificationRule[];
 let save_error: Error | null = null;
+let record_error: Error | null = null;
+const reload_rules = vi.fn(async () => {});
 
 const patch = async (_id: number, fields: Partial<DownloadRecord>) => {
+  if (record_error) {
+    throw record_error;
+  }
   record = { ...record, ...fields };
 };
 
-vi.mock("../../src/background/download-handler", () => ({ init_download_cache: async () => {} }));
+vi.mock("../../src/background/download-handler", () => ({
+  init_download_cache: () => reload_rules(),
+}));
 vi.mock("../../src/background/unclassified-prompt", () => ({
   close_classify_window: async () => {},
   dismiss_unclassified_prompt: async () => {},
@@ -70,6 +77,8 @@ describe("confirming a source and saving a rule", () => {
   beforeEach(() => {
     rules = [];
     save_error = null;
+    record_error = null;
+    reload_rules.mockClear();
     record = {
       download_id: 1,
       download_site: "mega.test",
@@ -123,6 +132,22 @@ describe("confirming a source and saving a rule", () => {
     ).rejects.toThrow("disk full");
     expect(record).toEqual(before);
   });
+
+  it.each([["with"], ["without"]])(
+    "counts a stored rule as saved when the record cannot be written: %s a source",
+    async (name) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      record_error = new Error("disk full");
+      const selected_attribution_id =
+        name === "with" ? "forum.test::http://forum.test/" : undefined;
+      expect(await save_rule_from_unclassified({ ...payload, selected_attribution_id })).toEqual({
+        ok: true,
+      });
+      expect(rules).toHaveLength(1);
+      // the rule applies to the next download
+      expect(reload_rules).toHaveBeenCalledOnce();
+    }
+  );
 
   it("rejects drive and parent folders before changing anything", async () => {
     for (const target_folder of ["D:\\Media", "/C:/x", "../Up"]) {
