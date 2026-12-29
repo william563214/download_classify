@@ -21,6 +21,7 @@ const host_resolver_rules = [
   `MAP fanbox.test 127.0.0.1`,
   `MAP mega.test 127.0.0.1`,
   `MAP forum.test 127.0.0.1`,
+  `MAP *.fanbox.test 127.0.0.1`,
 ].join(",");
 
 export function dist_path(): string {
@@ -34,7 +35,12 @@ export function assert_dist_ready(): void {
   }
 }
 
-export async function launch_extension_context(): Promise<{
+/**
+ * Playwright normally overrides the download path, so Chromium never fires
+ * onDeterminingFilename. native_downloads restores the browser's own behavior
+ * (files land in downloads_dir), but download.saveAs() no longer works.
+ */
+export async function launch_extension_context({ native_downloads = false } = {}): Promise<{
   context: BrowserContext;
   user_data_dir: string;
   downloads_dir: string;
@@ -45,17 +51,34 @@ export async function launch_extension_context(): Promise<{
   const user_data_dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
   const downloads_dir = path.join(user_data_dir, "downloads");
   fs.mkdirSync(downloads_dir, { recursive: true });
+  if (native_downloads) {
+    // keep native downloads out of the real user's download folder
+    fs.mkdirSync(path.join(user_data_dir, "Default"));
+    fs.writeFileSync(
+      path.join(user_data_dir, "Default", "Preferences"),
+      JSON.stringify({
+        download: { default_directory: downloads_dir, prompt_for_download: false },
+        savefile: { default_directory: downloads_dir },
+      })
+    );
+  }
 
   const headed = process.env.E2E_HEADED === "1" || Boolean(process.env.DISPLAY);
   const context = await chromium.launchPersistentContext(user_data_dir, {
     // MV3 extensions: prefer headed/xvfb; otherwise try headless=new
     headless: !headed,
+    // the default headless shell cannot load extensions
+    ...(headed ? {} : { channel: "chromium" }),
     acceptDownloads: true,
     downloadsPath: downloads_dir,
+    // macOS: Chromium otherwise drops temp files in the real ~/Downloads
+    env: { ...process.env, CFFIXED_USER_HOME: user_data_dir },
     args: [
       `--disable-extensions-except=${dist_path()}`,
       `--load-extension=${dist_path()}`,
       `--host-resolver-rules=${host_resolver_rules}`,
+      // plain-http downloads otherwise wait for the user to confirm them
+      `--unsafely-treat-insecure-origin-as-secure=${Object.values(mock_hosts).join(",")}`,
       "--no-first-run",
       "--no-default-browser-check",
       ...(headed ? [] : ["--headless=new"]),
@@ -65,6 +88,11 @@ export async function launch_extension_context(): Promise<{
   let service_worker = context.serviceWorkers()[0];
   if (!service_worker) {
     service_worker = await context.waitForEvent("serviceworker", { timeout: 30_000 });
+  }
+
+  if (native_downloads) {
+    const session = await context.newCDPSession(context.pages()[0] ?? (await context.newPage()));
+    await session.send("Browser.setDownloadBehavior", { behavior: "default", eventsEnabled: true });
   }
 
   const extension_id = new URL(service_worker.url()).host;
@@ -220,6 +248,28 @@ export async function assert_download_not_moved(
   if (forbidden.length) {
     throw new Error(`forbidden chrome.downloads mutations: ${JSON.stringify(forbidden)}`);
   }
+}
+
+/** Wait for a completed download and return its path relative to downloads_dir. */
+export async function wait_for_saved_path(
+  service_worker: Worker,
+  downloads_dir: string,
+  url_substr: string,
+  timeout_ms = 20_000
+): Promise<string> {
+  const started = Date.now();
+  while (Date.now() - started < timeout_ms) {
+    const items = await get_chrome_downloads(service_worker);
+    const match = items.find((item) => item.url.includes(url_substr) && item.state === "complete");
+    if (match) {
+      return path
+        .relative(fs.realpathSync(downloads_dir), fs.realpathSync(match.filename))
+        .split(path.sep)
+        .join("/");
+    }
+    await delay(250);
+  }
+  throw new Error(`timed out waiting for completed download containing ${url_substr}`);
 }
 
 export async function wait_for_download_record(

@@ -90,7 +90,12 @@ async function finalize_completed_download(
   item: chrome.downloads.DownloadItem,
   record: DownloadRecord
 ): Promise<void> {
-  await store_attribution_candidates_for_download(item);
+  try {
+    await store_attribution_candidates_for_download(item);
+  } catch (error) {
+    // the classification prompt does not need the candidates
+    console.error("storing attribution candidates failed", error);
+  }
   await maybe_prompt_after_download(record);
 }
 

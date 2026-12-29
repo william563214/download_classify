@@ -26,6 +26,12 @@
 
   "errorHostRequired": { "message": "Please enter a domain" },
   "errorFolderRequired": { "message": "Please enter a target folder" },
+  "errorFolderInvalid": {
+    "message": "Target folder \"$1$\" cannot be used: enter a path inside the download folder, without a drive letter or ..",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "errorNoAttributionCandidates": { "message": "No attribution candidates available" },
   "errorDownloadNotFound": { "message": "Download record not found" },
   "errorMatchersRequired": { "message": "Select at least one match condition" },
@@ -76,6 +82,12 @@
   "popupMatchTargetDownload": { "message": "Download site" },
   "popupMatchTargetEither": { "message": "Source or download site" },
   "popupSaveSiteRule": { "message": "Save site classification" },
+  "popupRuleScope": {
+    "message": "Applies to: $1$ (including subdomains)",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "popupUnclassifiedSection": { "message": "Unclassified downloads" },
   "popupTodayStats": { "message": "Today's categories" },
   "popupRecentDownloads": { "message": "Recent downloads" },
@@ -200,6 +212,7 @@
   "classifyFolderPlaceholder": { "message": "e.g. Work/Docs" },
   "classifyPriority": { "message": "Priority (lower numbers win)" },
   "classifyMatchers": { "message": "Match conditions" },
+  "classifyMatchAnyNote": { "message": "When several conditions are ticked, matching any one of them applies this rule" },
   "classifyMatchSourceSite": { "message": "Source site:" },
   "classifyMatchDownloadSite": { "message": "Download site:" },
   "classifyMatchExtension": { "message": "Extension:" },

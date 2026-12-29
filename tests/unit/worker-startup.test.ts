@@ -6,6 +6,14 @@ type listener = (...args: any[]) => unknown;
 const records = new Map<number, DownloadRecord>();
 let release_storage: () => void;
 let fail_storage: (error: Error) => void;
+let prompt_enabled = false;
+let write_error: Error | null = null;
+
+async function session_or_local_write(): Promise<void> {
+  if (write_error) {
+    throw write_error;
+  }
+}
 
 vi.mock("../../src/shared/storage", async () => {
   const { default_settings } = await import("../../src/shared/constants");
@@ -18,7 +26,8 @@ vi.mock("../../src/shared/storage", async () => {
     get_settings: async () => ({
       ...default_settings,
       rename: { ...default_settings.rename, add_source_domain: false },
-      unclassified_prompt: { enabled: false },
+      attribution: { ...default_settings.attribution, inquiry_sites: ["mega.test"] },
+      unclassified_prompt: { enabled: prompt_enabled },
     }),
     get_rules: async () => [],
     get_site_rules: async () => [
@@ -36,7 +45,10 @@ vi.mock("../../src/shared/storage", async () => {
     get_pending_attributions: async () => [],
     get_tab_sources: async () => ({}),
     get_tab_referrers: async () => ({}),
-    save_attribution_candidates: async () => undefined,
+    get_confirmed_source_sites: async () => [],
+    save_attribution_candidates: session_or_local_write,
+    save_site_rules: session_or_local_write,
+    save_rules: session_or_local_write,
     save_pending_attributions: async () => undefined,
     save_tab_referrers: async () => undefined,
     save_tab_sources: async () => undefined,
@@ -60,11 +72,15 @@ const item = {
 
 describe("service worker startup", () => {
   let listeners: Record<string, listener[]>;
+  let open_window: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.resetModules();
     records.clear();
     listeners = {};
+    prompt_enabled = false;
+    write_error = null;
+    open_window = vi.fn(async () => ({ id: 7 }));
     const event = (name: string) => ({
       addListener: (fn: listener) => (listeners[name] ??= []).push(fn),
     });
@@ -81,8 +97,12 @@ describe("service worker startup", () => {
         query: async () => [],
       },
       webNavigation: { onCommitted: event("committed") },
-      windows: { onRemoved: event("window_removed") },
-      runtime: { onInstalled: event("installed"), onMessage: event("message") },
+      windows: { onRemoved: event("window_removed"), create: open_window },
+      runtime: {
+        onInstalled: event("installed"),
+        onMessage: event("message"),
+        getURL: (path: string) => path,
+      },
     });
     await import("../../src/background/service-worker");
   });
@@ -127,5 +147,40 @@ describe("service worker startup", () => {
     listeners.determining[0](item, suggest);
     fail_storage(new Error("storage unavailable"));
     await vi.waitFor(() => expect(suggest).toHaveBeenCalledExactlyOnceWith());
+  });
+
+  it("still prompts when the attribution candidates cannot be stored", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    prompt_enabled = true;
+    write_error = new Error("disk full");
+    release_storage();
+    listeners.created[0]({ ...item, url: "http://mega.test/a", finalUrl: "", state: "complete" });
+    await vi.waitFor(() => expect(open_window).toHaveBeenCalledOnce());
+  });
+
+  it("answers a failed save instead of reporting success or never replying", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    write_error = new Error("disk full");
+    records.set(1, { ...item, download_id: 1, download_site: "a.test" } as unknown as DownloadRecord);
+    release_storage();
+    const send = (message: unknown) =>
+      new Promise((resolve) => {
+        for (const listener of listeners.message) {
+          listener(message, {}, resolve);
+        }
+      });
+
+    await expect(
+      send({
+        type: "SAVE_SITE_CLASSIFICATION",
+        payload: { name: "A", host: "a.test", target_folder: "A", match_target: "source" },
+      })
+    ).resolves.toEqual({ ok: false, error: "儲存失敗" });
+    await expect(
+      send({
+        type: "SAVE_RULE_FROM_UNCLASSIFIED",
+        payload: { download_id: 1, name: "A", target_folder: "A", priority: 1, use_download_site: true },
+      })
+    ).resolves.toEqual({ ok: false, error: "儲存失敗" });
   });
 });

@@ -17,32 +17,22 @@ import type {
 } from "./types";
 import type { AttributionCandidate } from "./attribution-candidate";
 
-function get_local<T>(key: string): Promise<T | undefined> {
-  return new Promise((resolve) => {
-    chrome.storage.local.get(key, (result) => {
-      resolve(result[key] as T | undefined);
-    });
-  });
+async function get_local<T>(key: string): Promise<T | undefined> {
+  const result = await chrome.storage.local.get(key);
+  return result[key] as T | undefined;
 }
 
-function set_local(key: string, value: unknown): Promise<void> {
-  return new Promise((resolve) => {
-    chrome.storage.local.set({ [key]: value }, () => resolve());
-  });
+async function set_local(key: string, value: unknown): Promise<void> {
+  await chrome.storage.local.set({ [key]: value });
 }
 
-function get_session<T>(key: string): Promise<T | undefined> {
-  return new Promise((resolve) => {
-    chrome.storage.session.get(key, (result) => {
-      resolve(result[key] as T | undefined);
-    });
-  });
+async function get_session<T>(key: string): Promise<T | undefined> {
+  const result = await chrome.storage.session.get(key);
+  return result[key] as T | undefined;
 }
 
-function set_session(key: string, value: unknown): Promise<void> {
-  return new Promise((resolve) => {
-    chrome.storage.session.set({ [key]: value }, () => resolve());
-  });
+async function set_session(key: string, value: unknown): Promise<void> {
+  await chrome.storage.session.set({ [key]: value });
 }
 
 let db_promise: Promise<IDBDatabase> | null = null;
@@ -66,7 +56,7 @@ function open_db(): Promise<IDBDatabase> {
   return db_promise;
 }
 
-export async function init_storage(): Promise<void> {
+async function write_missing_defaults(): Promise<void> {
   const settings = await get_local<AppSettings>(storage_keys.settings);
   if (!settings) {
     await set_local(storage_keys.settings, default_settings);
@@ -85,6 +75,15 @@ export async function init_storage(): Promise<void> {
   const site_rules = await get_local<SiteClassificationRule[]>(storage_keys.site_rules);
   if (!site_rules) {
     await set_local(storage_keys.site_rules, []);
+  }
+}
+
+export async function init_storage(): Promise<void> {
+  try {
+    await write_missing_defaults();
+  } catch (error) {
+    // every getter falls back to the same defaults, so downloads can still be classified
+    console.error("storing default settings failed", error);
   }
 
   await open_db();
@@ -261,7 +260,12 @@ export async function get_dismissed_unclassified_ids(): Promise<Set<number>> {
 export async function dismiss_unclassified_download(download_id: number): Promise<void> {
   const dismissed = await get_dismissed_unclassified_ids();
   dismissed.add(download_id);
-  await set_session(storage_keys.dismissed_unclassified, [...dismissed]);
+  try {
+    await set_session(storage_keys.dismissed_unclassified, [...dismissed]);
+  } catch (error) {
+    // the flag on the record below is what keeps the prompt closed
+    console.error("storing dismissed download failed", error);
+  }
 
   const record = await get_download_record(download_id);
   if (record) {

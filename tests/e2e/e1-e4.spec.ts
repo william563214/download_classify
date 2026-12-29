@@ -4,7 +4,6 @@ import { test, expect } from "@playwright/test";
 import {
   assert_download_not_moved,
   delay,
-  get_chrome_downloads,
   get_download_records,
   get_local_storage,
   install_download_mutation_probe,
@@ -15,6 +14,7 @@ import {
   trigger_download_and_wait,
   wait_for_classify_page,
   wait_for_download_record,
+  wait_for_saved_path,
   find_classify_pages,
 } from "../helpers/extension";
 
@@ -22,8 +22,8 @@ test.describe.configure({ mode: "serial" });
 
 test.describe("e2e E1-E4", () => {
   test("E1 site classification uses folder and skips classify prompt", async () => {
-    const { context, service_worker, user_data_dir, extension_id } =
-      await launch_extension_context();
+    const { context, service_worker, user_data_dir, downloads_dir, extension_id } =
+      await launch_extension_context({ native_downloads: true });
     try {
       await seed_storage(context, extension_id, {
         site_rules: [
@@ -51,8 +51,7 @@ test.describe("e2e E1-E4", () => {
         },
       });
 
-      const { download } = await trigger_download_and_wait(mock_hosts.fantia, context);
-      await download.saveAs(path.join(user_data_dir, "e1-saved.bin")).catch(() => undefined);
+      await trigger_download_and_wait(mock_hosts.fantia, context);
 
       const record = await wait_for_download_record(
         service_worker,
@@ -62,8 +61,10 @@ test.describe("e2e E1-E4", () => {
       expect(record.is_unclassified).toBe(false);
       expect(String(record.matched_rule_id)).toContain("site:");
 
-      const chrome_downloads = await get_chrome_downloads(service_worker);
-      expect(chrome_downloads.some((item) => item.url.includes("fantia.test"))).toBe(true);
+      // the file itself must be in the folder, not just the record
+      expect(await wait_for_saved_path(service_worker, downloads_dir, "fantia.test")).toBe(
+        "Sites/Fantia/post-photo.bin"
+      );
 
       await delay(1500);
       expect(find_classify_pages(context).length).toBe(0);

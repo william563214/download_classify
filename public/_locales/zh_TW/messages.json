@@ -26,6 +26,12 @@
 
   "errorHostRequired": { "message": "請填寫網域" },
   "errorFolderRequired": { "message": "請填寫目標資料夾" },
+  "errorFolderInvalid": {
+    "message": "目標資料夾「$1$」無法使用：請填寫下載資料夾內的路徑，不能有磁碟代號或 ..",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "errorNoAttributionCandidates": { "message": "沒有可選的歸因項目" },
   "errorDownloadNotFound": { "message": "找不到下載紀錄" },
   "errorMatchersRequired": { "message": "請至少選擇一項匹配條件" },
@@ -76,6 +82,12 @@
   "popupMatchTargetDownload": { "message": "下載網站" },
   "popupMatchTargetEither": { "message": "來源或下載網站" },
   "popupSaveSiteRule": { "message": "儲存網站分類" },
+  "popupRuleScope": {
+    "message": "適用網域：$1$（含子網域）",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "popupUnclassifiedSection": { "message": "待分類下載" },
   "popupTodayStats": { "message": "今日分類" },
   "popupRecentDownloads": { "message": "最近下載" },
@@ -200,6 +212,7 @@
   "classifyFolderPlaceholder": { "message": "例如 Work/Docs" },
   "classifyPriority": { "message": "優先級（數字越小越優先）" },
   "classifyMatchers": { "message": "匹配條件" },
+  "classifyMatchAnyNote": { "message": "勾選多個條件時，符合任一個就會套用此規則" },
   "classifyMatchSourceSite": { "message": "來源網站：" },
   "classifyMatchDownloadSite": { "message": "下載網站：" },
   "classifyMatchExtension": { "message": "副檔名：" },

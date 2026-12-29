@@ -8,6 +8,12 @@ import {
   save_settings,
   save_site_rules,
 } from "../shared/storage";
+import { storage_keys } from "../shared/constants";
+import {
+  is_folder_allowed,
+  normalize_extension_input,
+  normalize_host_input,
+} from "../shared/form-input";
 import { apply_document_i18n, t } from "../shared/i18n";
 import type {
   AppSettings,
@@ -70,6 +76,7 @@ function render_site_rules(): void {
     button.addEventListener("click", () => {
       const card = button.closest(".site-rule-card");
       const index = Number(card?.getAttribute("data-site-index"));
+      collect_all_from_dom();
       current_site_rules.splice(index, 1);
       render_site_rules();
     });
@@ -106,6 +113,7 @@ function render_rules(): void {
     button.addEventListener("click", () => {
       const card = button.closest(".rule-card");
       const index = Number(card?.getAttribute("data-index"));
+      collect_all_from_dom();
       current_rules.splice(index, 1);
       render_rules();
     });
@@ -136,6 +144,7 @@ function render_extension_rules(): void {
     button.addEventListener("click", () => {
       const card = button.closest(".rule-card");
       const index = Number(card?.getAttribute("data-ext-index"));
+      collect_all_from_dom();
       current_extension_rules.splice(index, 1);
       render_extension_rules();
     });
@@ -149,7 +158,7 @@ function collect_site_rules_from_dom(): SiteClassificationRule[] {
     return {
       id: existing?.id ?? generate_id(),
       name: card.querySelector<HTMLInputElement>(".site-name")?.value ?? "",
-      host: card.querySelector<HTMLInputElement>(".site-host")?.value.trim() ?? "",
+      host: normalize_host_input(card.querySelector<HTMLInputElement>(".site-host")?.value ?? ""),
       target_folder: card.querySelector<HTMLInputElement>(".site-folder")?.value ?? "Others",
       match_target:
         (card.querySelector<HTMLSelectElement>(".site-match-target")?.value as SiteMatchTarget) ??
@@ -166,7 +175,7 @@ function collect_rules_from_dom(): ClassificationRule[] {
     const existing = current_rules[index];
     const extensions = (card.querySelector<HTMLInputElement>(".rule-extension")?.value ?? "")
       .split(",")
-      .map((item) => item.trim())
+      .map(normalize_extension_input)
       .filter(Boolean);
 
     return {
@@ -190,9 +199,80 @@ function collect_extension_rules_from_dom(): ExtensionRule[] {
   const cards = document.querySelectorAll("#extension-rules-container .rule-card");
   return Array.from(cards).map((card) => ({
     name: card.querySelector<HTMLInputElement>(".ext-name")?.value ?? "",
-    extension: (card.querySelector<HTMLInputElement>(".ext-extension")?.value ?? "").toLowerCase(),
+    extension: normalize_extension_input(
+      card.querySelector<HTMLInputElement>(".ext-extension")?.value ?? ""
+    ),
     target_folder: card.querySelector<HTMLInputElement>(".ext-folder")?.value ?? "Others",
   }));
+}
+
+/** Unsaved edits live only in the DOM; read them back before anything re-renders the cards. */
+function collect_all_from_dom(): void {
+  current_rules = collect_rules_from_dom();
+  current_site_rules = collect_site_rules_from_dom();
+  current_extension_rules = collect_extension_rules_from_dom();
+}
+
+function render_all_rules(): void {
+  render_site_rules();
+  render_rules();
+  render_extension_rules();
+}
+
+/** Apply only what changed in storage, so unsaved edits and deletions here are kept. */
+function merge_stored_change<T extends { id: string }>(
+  current: T[],
+  change: chrome.storage.StorageChange
+): T[] {
+  const before = new Map(
+    ((change.oldValue as T[] | undefined) ?? []).map((rule) => [rule.id, JSON.stringify(rule)])
+  );
+  const after = (change.newValue as T[] | undefined) ?? [];
+  const after_ids = new Set(after.map((rule) => rule.id));
+
+  const merged = current.filter((rule) => !before.has(rule.id) || after_ids.has(rule.id));
+  for (const rule of after) {
+    if (before.get(rule.id) === JSON.stringify(rule)) {
+      continue;
+    }
+    const index = merged.findIndex((item) => item.id === rule.id);
+    if (index >= 0) {
+      merged[index] = rule;
+    } else {
+      merged.push(rule);
+    }
+  }
+  return merged;
+}
+
+/** chrome.storage returns objects with reordered keys. */
+function same_content(a: unknown, b: unknown): boolean {
+  const stable = (value: unknown): string =>
+    JSON.stringify(value, (_key, item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item).sort(([x], [y]) => (x < y ? -1 : 1)))
+        : item
+    );
+  return stable(a) === stable(b);
+}
+
+function apply_stored_changes(changes: Record<string, chrome.storage.StorageChange>): void {
+  const rules_change = changes[storage_keys.rules];
+  const site_rules_change = changes[storage_keys.site_rules];
+  if (!rules_change && !site_rules_change) {
+    return;
+  }
+
+  // this page's own save also lands here and has nothing to merge
+  collect_all_from_dom();
+  if (rules_change && !same_content(current_rules, rules_change.newValue)) {
+    current_rules = merge_stored_change(current_rules, rules_change);
+    render_rules();
+  }
+  if (site_rules_change && !same_content(current_site_rules, site_rules_change.newValue)) {
+    current_site_rules = merge_stored_change(current_site_rules, site_rules_change);
+    render_site_rules();
+  }
 }
 
 function escape_html(value: string): string {
@@ -233,12 +313,45 @@ async function load_settings_ui(): Promise<void> {
   inquiry_enabled.checked = settings.attribution.inquiry_enabled;
   inquiry_sites.value = settings.attribution.inquiry_sites.join("\n");
 
-  render_site_rules();
-  render_rules();
-  render_extension_rules();
+  render_all_rules();
+}
+
+function show_save_status(message: string, ok: boolean): void {
+  const status = document.getElementById("save-status");
+  if (!status) {
+    return;
+  }
+  status.textContent = message;
+  status.classList.toggle("error", !ok);
+  if (ok) {
+    setTimeout(() => {
+      // a later error must stay visible
+      if (!status.classList.contains("error")) {
+        status.textContent = "";
+      }
+    }, 2000);
+  }
+}
+
+/** Read one host per line and show the user the normalized form that is saved. */
+function read_hosts(id: string): string[] {
+  const input = document.getElementById(id) as HTMLTextAreaElement;
+  const hosts = parse_lines(input.value).map(normalize_host_input);
+  input.value = join_lines(hosts);
+  return hosts;
 }
 
 async function save_all_settings(): Promise<void> {
+  collect_all_from_dom();
+  render_all_rules();
+  const bad_folder = [...current_rules, ...current_site_rules, ...current_extension_rules].find(
+    (rule) => !is_folder_allowed(rule.target_folder)
+  );
+  if (bad_folder) {
+    show_save_status(t("errorFolderInvalid", bad_folder.target_folder), false);
+    return;
+  }
+
   const settings: AppSettings = {
     ...(await get_settings()),
     rename: {
@@ -248,18 +361,14 @@ async function save_all_settings(): Promise<void> {
     },
     attribution: {
       pending_ttl_minutes: Number((document.getElementById("pending-ttl") as HTMLInputElement).value) || 10,
-      known_file_hosts: parse_lines((document.getElementById("known-hosts") as HTMLTextAreaElement).value),
+      known_file_hosts: read_hosts("known-hosts"),
       inquiry_enabled: (document.getElementById("inquiry-enabled") as HTMLInputElement).checked,
-      inquiry_sites: parse_lines((document.getElementById("inquiry-sites") as HTMLTextAreaElement).value),
+      inquiry_sites: read_hosts("inquiry-sites"),
     },
     unclassified_prompt: {
       enabled: (document.getElementById("unclassified-prompt-enabled") as HTMLInputElement).checked,
     },
   };
-
-  current_rules = collect_rules_from_dom();
-  current_site_rules = collect_site_rules_from_dom();
-  current_extension_rules = collect_extension_rules_from_dom();
 
   await save_settings(settings);
   await save_rules(current_rules);
@@ -268,13 +377,7 @@ async function save_all_settings(): Promise<void> {
 
   chrome.runtime.sendMessage({ type: "REFRESH_CACHE" });
 
-  const status = document.getElementById("save-status");
-  if (status) {
-    status.textContent = t("optionsSaved");
-    setTimeout(() => {
-      status.textContent = "";
-    }, 2000);
-  }
+  show_save_status(t("optionsSaved"), true);
 }
 
 async function run_import(force: boolean): Promise<void> {
@@ -316,6 +419,7 @@ async function import_rules_json(file: File): Promise<void> {
     extension_rules?: ExtensionRule[];
   };
 
+  collect_all_from_dom();
   if (payload.rules) {
     current_rules = payload.rules;
   }
@@ -326,12 +430,11 @@ async function import_rules_json(file: File): Promise<void> {
     current_extension_rules = payload.extension_rules;
   }
 
-  render_site_rules();
-  render_rules();
-  render_extension_rules();
+  render_all_rules();
 }
 
 document.getElementById("add-site-rule")?.addEventListener("click", () => {
+  collect_all_from_dom();
   current_site_rules.push({
     id: generate_id(),
     name: t("optionsDefaultSiteName"),
@@ -345,6 +448,7 @@ document.getElementById("add-site-rule")?.addEventListener("click", () => {
 });
 
 document.getElementById("add-rule")?.addEventListener("click", () => {
+  collect_all_from_dom();
   current_rules.push({
     id: generate_id(),
     name: t("optionsDefaultRuleName"),
@@ -357,6 +461,7 @@ document.getElementById("add-rule")?.addEventListener("click", () => {
 });
 
 document.getElementById("add-extension-rule")?.addEventListener("click", () => {
+  collect_all_from_dom();
   current_extension_rules.push({
     name: t("optionsDefaultExtName"),
     extension: "txt",
@@ -366,7 +471,10 @@ document.getElementById("add-extension-rule")?.addEventListener("click", () => {
 });
 
 document.getElementById("save-settings")?.addEventListener("click", () => {
-  void save_all_settings();
+  save_all_settings().catch((error) => {
+    console.error("saving settings failed", error);
+    show_save_status(t("errorSaveFailed"), false);
+  });
 });
 
 document.getElementById("import-history")?.addEventListener("click", () => {
@@ -389,4 +497,10 @@ document.getElementById("import-rules-file")?.addEventListener("change", (event)
   }
 });
 
-void load_settings_ui();
+const loaded = load_settings_ui();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local") {
+    // before the first render there are no cards to collect
+    void loaded.then(() => apply_stored_changes(changes));
+  }
+});

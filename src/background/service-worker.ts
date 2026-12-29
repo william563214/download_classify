@@ -15,7 +15,13 @@ import {
   get_unclassified_downloads,
   init_storage,
 } from "../shared/storage";
+import { t } from "../shared/i18n";
 import type { RuntimeMessage } from "../shared/types";
+
+function save_failed(error: unknown): { ok: false; error: string } {
+  console.error("save failed", error);
+  return { ok: false, error: t("errorSaveFailed") };
+}
 
 async function load_caches(): Promise<void> {
   await init_storage();
@@ -87,12 +93,12 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
   }
 
   if (message?.type === "SAVE_SITE_CLASSIFICATION") {
-    void upsert_site_classification(message.payload).then(sendResponse);
+    void upsert_site_classification(message.payload).catch(save_failed).then(sendResponse);
     return true;
   }
 
   if (message?.type === "SAVE_RULE_FROM_UNCLASSIFIED") {
-    void save_rule_from_unclassified(message.payload).then(sendResponse);
+    void save_rule_from_unclassified(message.payload).catch(save_failed).then(sendResponse);
     return true;
   }
 
