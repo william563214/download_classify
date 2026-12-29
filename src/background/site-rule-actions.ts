@@ -1,4 +1,3 @@
-import { host_matches_site } from "../shared/matcher";
 import { t } from "../shared/i18n";
 import { get_site_rules, save_site_rules } from "../shared/storage";
 import type { SaveSiteClassificationPayload, SiteClassificationRule } from "../shared/types";
@@ -20,7 +19,7 @@ function find_site_rule_index(
     }
   }
 
-  return rules.findIndex((rule) => host_matches_site(host, rule.host));
+  return rules.findIndex((rule) => rule.host.trim().toLowerCase() === host.toLowerCase());
 }
 
 export async function upsert_site_classification(
@@ -39,10 +38,12 @@ export async function upsert_site_classification(
 
   const rules = await get_site_rules();
   const index = find_site_rule_index(rules, host, payload.id);
+  // an existing rule may cover more hosts than the page it was edited from
+  const rule_host = index >= 0 ? rules[index].host : host;
   const rule: SiteClassificationRule = {
     id: index >= 0 ? rules[index].id : generate_id(),
-    name: name || host,
-    host,
+    name: name || rule_host,
+    host: rule_host,
     target_folder,
     match_target: payload.match_target,
     priority: index >= 0 ? rules[index].priority : 30,

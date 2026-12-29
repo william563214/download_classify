@@ -96,7 +96,12 @@ export async function import_download_history(force = false): Promise<ImportStat
   }
 
   if (!force) {
-    await save_settings({ ...settings, history_imported: true });
+    try {
+      await save_settings({ ...settings, history_imported: true });
+    } catch (error) {
+      // the records are stored; the next import just skips them again
+      console.error("storing the history import flag failed", error);
+    }
   }
 
   return {

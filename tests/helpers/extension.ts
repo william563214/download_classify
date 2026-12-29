@@ -22,6 +22,7 @@ const host_resolver_rules = [
   `MAP mega.test 127.0.0.1`,
   `MAP forum.test 127.0.0.1`,
   `MAP cdn.test 127.0.0.1`,
+  `MAP *.fanbox.test 127.0.0.1`,
 ].join(",");
 
 export function dist_path(): string {
@@ -35,19 +36,22 @@ export function assert_dist_ready(): void {
   }
 }
 
-export async function launch_extension_context(
-  options: {
-    /** Reuse a profile, to test what survives a browser restart. */
-    profile_dir?: string;
-    /** Another unpacked extension to load next to this one. */
-    other_extension_dir?: string;
-    /**
-     * Let the browser store downloads itself instead of Playwright, which hides the
-     * filename from the extension and ignores the suggested folder.
-     */
-    native_downloads?: boolean;
-  } = {}
-): Promise<{
+/**
+ * Playwright normally overrides the download path, so Chromium never fires
+ * onDeterminingFilename. native_downloads restores the browser's own behavior
+ * (files land in downloads_dir), but download.saveAs() no longer works.
+ */
+export async function launch_extension_context({
+  native_downloads = false,
+  profile_dir,
+  other_extension_dir,
+}: {
+  native_downloads?: boolean;
+  /** Reuse a profile, to test what survives a browser restart. */
+  profile_dir?: string;
+  /** Another unpacked extension to load next to this one. */
+  other_extension_dir?: string;
+} = {}): Promise<{
   context: BrowserContext;
   user_data_dir: string;
   downloads_dir: string;
@@ -56,10 +60,11 @@ export async function launch_extension_context(
 }> {
   assert_dist_ready();
   const user_data_dir =
-    options.profile_dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
+    profile_dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
   const downloads_dir = path.join(user_data_dir, "downloads");
   fs.mkdirSync(downloads_dir, { recursive: true });
-  if (options.native_downloads) {
+  if (native_downloads) {
+    // keep native downloads out of the real user's download folder
     const preferences = path.join(user_data_dir, "Default", "Preferences");
     if (!fs.existsSync(preferences)) {
       fs.mkdirSync(path.dirname(preferences), { recursive: true });
@@ -67,11 +72,12 @@ export async function launch_extension_context(
         preferences,
         JSON.stringify({
           download: { default_directory: downloads_dir, prompt_for_download: false },
+          savefile: { default_directory: downloads_dir },
         })
       );
     }
   }
-  const extensions = [dist_path(), options.other_extension_dir].filter(Boolean).join(",");
+  const extensions = [dist_path(), other_extension_dir].filter(Boolean).join(",");
 
   const headed = process.env.E2E_HEADED === "1" || Boolean(process.env.DISPLAY);
   const context = await chromium.launchPersistentContext(user_data_dir, {
@@ -87,17 +93,11 @@ export async function launch_extension_context(
       `--disable-extensions-except=${extensions}`,
       `--load-extension=${extensions}`,
       `--host-resolver-rules=${host_resolver_rules}`,
+      // plain-http downloads otherwise wait for the user to confirm them
+      `--unsafely-treat-insecure-origin-as-secure=${Object.values(mock_hosts).join(",")}`,
       "--no-first-run",
       "--no-default-browser-check",
       ...(headed ? [] : ["--headless=new"]),
-      // Chromium holds back http downloads until the user accepts the warning
-      ...(options.native_downloads
-        ? [
-            `--unsafely-treat-insecure-origin-as-secure=${Object.values(mock_hosts)
-              .map((url) => new URL(url).origin)
-              .join(",")}`,
-          ]
-        : []),
     ],
   });
 
@@ -109,10 +109,17 @@ export async function launch_extension_context(
       predicate: is_own_worker,
     });
   }
-  if (options.native_downloads) {
-    const page = context.pages()[0] ?? (await context.newPage());
-    const session = await context.newCDPSession(page);
-    await session.send("Browser.setDownloadBehavior", { behavior: "default" });
+
+  // the import at install writes back the settings it read before, over seeded ones
+  await service_worker.evaluate(async () => {
+    while (!(await chrome.storage.local.get("settings")).settings?.history_imported) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+
+  if (native_downloads) {
+    const session = await context.newCDPSession(context.pages()[0] ?? (await context.newPage()));
+    await session.send("Browser.setDownloadBehavior", { behavior: "default", eventsEnabled: true });
   }
 
   const extension_id = new URL(service_worker.url()).host;
@@ -130,10 +137,6 @@ export async function seed_storage(
       waitUntil: "domcontentloaded",
     });
     await page.evaluate(async (data) => {
-      // the import at install writes back the settings it read before, over the seeded ones
-      while (!(await chrome.storage.local.get("settings")).settings?.history_imported) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
       await chrome.storage.local.set(data);
       await chrome.runtime.sendMessage({ type: "REFRESH_CACHE" });
     }, payload);
@@ -272,6 +275,28 @@ export async function assert_download_not_moved(
   if (forbidden.length) {
     throw new Error(`forbidden chrome.downloads mutations: ${JSON.stringify(forbidden)}`);
   }
+}
+
+/** Wait for a completed download and return its path relative to downloads_dir. */
+export async function wait_for_saved_path(
+  service_worker: Worker,
+  downloads_dir: string,
+  url_substr: string,
+  timeout_ms = 20_000
+): Promise<string> {
+  const started = Date.now();
+  while (Date.now() - started < timeout_ms) {
+    const items = await get_chrome_downloads(service_worker);
+    const match = items.find((item) => item.url.includes(url_substr) && item.state === "complete");
+    if (match) {
+      return path
+        .relative(fs.realpathSync(downloads_dir), fs.realpathSync(match.filename))
+        .split(path.sep)
+        .join("/");
+    }
+    await delay(250);
+  }
+  throw new Error(`timed out waiting for completed download containing ${url_substr}`);
 }
 
 export async function wait_for_download_record(

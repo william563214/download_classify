@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   apply_rename,
   build_classified_path,
-  is_unsafe_folder,
   sanitize_folder,
 } from "../../src/shared/filename";
 import type { RenameOptions } from "../../src/shared/types";
@@ -112,16 +111,5 @@ describe("unsafe characters in the suggested path", () => {
     expect(build_classified_path("Docs", "README", "nas.local", suffix_rename)).toBe(
       "Docs/README-nas.local_"
     );
-  });
-});
-
-describe("is_unsafe_folder", () => {
-  it("flags drive paths and parent segments only", () => {
-    for (const folder of ["D:\\Media", "d:/x", " C:", "../Up", "A\\..\\B", "A/ .. "]) {
-      expect(is_unsafe_folder(folder)).toBe(true);
-    }
-    for (const folder of ["Work/Docs", "Work: Docs", "A..B", "/Abs", ""]) {
-      expect(is_unsafe_folder(folder)).toBe(false);
-    }
   });
 });

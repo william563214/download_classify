@@ -1,5 +1,6 @@
 import { build_rule_from_form } from "../shared/rule-builder";
-import { is_unsafe_folder, sanitize_folder } from "../shared/filename";
+import { sanitize_folder } from "../shared/filename";
+import { is_folder_allowed } from "../shared/form-input";
 import { t } from "../shared/i18n";
 import {
   get_attribution_candidates,
@@ -48,7 +49,7 @@ export async function save_rule_from_unclassified(
     return { ok: false, error: t("errorDownloadNotFound") };
   }
 
-  if (is_unsafe_folder(payload.target_folder)) {
+  if (!is_folder_allowed(payload.target_folder)) {
     return { ok: false, error: t("errorFolderInvalid", payload.target_folder) };
   }
 
@@ -88,6 +89,10 @@ export async function save_rule_from_unclassified(
     return { ok: false, error: t("errorMatchersRequired") };
   }
 
+  const rules = await get_rules();
+  rules.push(rule);
+  await save_rules(rules);
+
   if (candidate) {
     await update_download_attribution(
       payload.download_id,
@@ -100,9 +105,6 @@ export async function save_rule_from_unclassified(
     await mark_attribution_inquiry_dismissed(payload.download_id);
   }
 
-  const rules = await get_rules();
-  rules.push(rule);
-  await save_rules(rules);
   await mark_download_classified(
     payload.download_id,
     rule.name,

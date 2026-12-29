@@ -13,7 +13,7 @@
 | 項目 | 狀態 |
 |---|---|
 | `npm run typecheck` / `npm run build` | 通過（`tsc --noEmit` + Vite） |
-| `npm run test:unit` | Vitest；覆蓋 matcher／classifier／unclassified／filename |
+| `npm run test:unit` | Vitest；覆蓋 matcher／classifier／unclassified／filename、規則建立與儲存、輸入整理 |
 | `npm run test:e2e` | Playwright；先 build，載入 `dist/`，fixtures 在 `tests/` |
 | `npm run test:serve` | 本機模擬站（`tests/helpers/serve_mock_sites.mjs`） |
 | 純邏輯 | `matcher`、`classifier`、`unclassified`、`filename` 等已單元測試 |
@@ -75,16 +75,18 @@
 
 | ID | 路徑 | 預期 | 自動化 |
 |---|---|---|---|
-| E1 | 已設網站分類後下載 | 檔案進對應子資料夾；不彈分類詢問 | `tests/e2e/e1-e4.spec.ts` |
+| E1 | 已設網站分類後下載 | 檔案進對應子資料夾（檢查實際存檔路徑）；不彈分類詢問 | `tests/e2e/e1-e4.spec.ts`（`native_downloads`） |
 | E2 | 未分類下載（提示開啟） | 完成後出現分類詢問 | 同上 |
 | E3 | 詢問中建規則後再下同站 | 後續命中規則；**存規則不搬已下載檔** | `tests/e2e/e1-e4.spec.ts`（硬斷言） |
 | E4 | 歸因詢問站 A→B | 顯示候選；確認後寫歸因；**不搬已下載檔** | 同上（硬斷言，不可軟過） |
 | E5 | 僅副檔名／啟發式命中 | **仍算未分類**（`is_unclassified`）；開分類詢問；對照網站規則則已分類。E5a 在 Playwright 下通常走啟發式分支（見下）；`ext:zip` 語意以 L1 為準 | `tests/e2e/e5-heuristic-unclassified.spec.ts`（[#19](https://github.com/william563214/download_classify/issues/19) 硬規則 #3） |
 | E6 | 非歸因詢問站下載 | 不彈歸因詢問 | 暫緩：非 #1 P0 硬規則；追蹤後續 issue／PR |
-| E7 | Popup 存當前網站分類 | 設定生效；後續下載走網站分類 | 暫緩：同上 |
+| E7 | Popup 存當前網站分類 | 編輯萬用網域規則後網域不變；拒絕 `..` 路徑。存後再下載尚未自動化 | `tests/e2e/e7-popup-site-rule.spec.ts`；新增／取代邏輯見 `tests/unit/site-rule-actions.test.ts` |
 | E8 | 設定頁 JSON 匯出 | 範圍僅規則三類；無 rename／attribution | 暫緩：同上 |
 | E9 | 背景程式被停止後的第一筆下載 | 下載事件喚醒背景程式後仍套用網站分類並留下紀錄 | `tests/e2e/e9-worker-wakeup.spec.ts`；chrome mock 測試見 `tests/unit/worker-startup.test.ts` |
 | E10 | 確認過 A→B 後再次從 A 到 B 下載 | 詢問頁預選 A 並標示；**未確認前不寫入 A** | `tests/e2e/e10-preselect-attribution.spec.ts` |
+| E12 | 用詢問頁的預設勾選建規則，再從別站下載同副檔名 | 規則只含網站；別站的檔案不進該資料夾且仍算未分類 | `tests/e2e/e12-prompt-defaults.spec.ts`（`native_downloads`） |
+| E13 | 設定頁編輯與儲存 | 保留別處新增的規則與未儲存的編輯；兩個設定分頁只寫入各自改過的區塊；只整理新輸入的網域與副檔名，舊資料與匯入的備份保留原樣且不影響現有規則；拒絕無效輸入；寫入或載入失敗會顯示，且不清空規則 | `tests/e2e/e13-options-rules.spec.ts` |
 | E14 | 確認歸因 → 關閉再從 Popup 開啟 → 建規則 | 來源與規則都維持已確認的 A；`..` 資料夾顯示錯誤 | `tests/e2e/e14-e19-attribution-filing.spec.ts` |
 | E15 | 詢問站經轉址或 `blob:` 提供檔案 | 仍詢問歸因；下次預選已確認的來源。候選只有網盤本身時不自動彈窗 | 同上 |
 | E16 | 目標資料夾或分隔符含瀏覽器拒絕的名稱 | 檔案實際存入紀錄所示的資料夾；分隔符 `/`、`\` 維持依網站分資料夾 | 同上（檔案實際落地） |
@@ -97,7 +99,7 @@
 - **E5a**（storage 有 `.zip` → `Archives` 副檔名規則、無網站規則）：下載 fanbox fixture（`Content-Disposition` + `download="creator-pack.zip"`）。完成後 **`is_unclassified === true`**，並依實際分支硬斷言 `target_folder`：
   - 若 `matched_rule_id === "ext:zip"` → `target_folder === "Archives"`
   - 否則（Playwright／CDP 常見）→ `matched_rule_id === null` 且 `target_folder` 符合 `/^Sites\//`（歸因站啟發式）
-- **為何 e2e 常走啟發式而非 `ext:`**：Chromium 在 `chrome.downloads.onCreated`（與 determining-filename）時 `filename` 為空字串；真正的 `…/creator-pack.zip` 要到後續 `onChanged` 才出現。產品不會在檔名晚到後重跑分類，故自動化路徑鎖在啟發式。fixture 已盡力保留 `.zip`（標頭／`download` 屬性）；**`ext:zip` → 仍未分類** 的語意以 L1（`tests/unit/unclassified.test.ts`／`classifier.test.ts`）為 source of truth。
+- **為何 e2e 常走啟發式而非 `ext:`**：Playwright 會覆寫下載路徑，Chromium 因此**完全不觸發** `onDeterminingFilename`，只剩 `onCreated`，而此時 `filename` 為空字串；真正的 `…/creator-pack.zip` 要到後續 `onChanged` 才出現。一般瀏覽器會觸發 `onDeterminingFilename`，並帶有檔名。產品不會在檔名晚到後重跑分類，故預設模式的自動化路徑鎖在啟發式。fixture 已盡力保留 `.zip`（標頭／`download` 屬性）；**`ext:zip` → 仍未分類** 的語意以 L1（`tests/unit/unclassified.test.ts`／`classifier.test.ts`）為 source of truth。
 - **E5b**（無副檔名規則）：`matched_rule_id === null`、`target_folder` 符合 `/^Sites\//`、**`is_unclassified === true`**。
 - 分類詢問頁（E5a／E5b）：URL 含對應 `download_id`；`#rule-form` 可見、`#not-found` 隱藏、`#info-category` 含 `target_folder`（避免只斷言靜態 `#page-title`／`#save-rule`）。
 - **E5c** 對照：`matched_rule_id === "site:site-fantia"`、**`is_unclassified === false`**；延遲後 `find_classify_pages().length === 0`。
@@ -155,8 +157,9 @@ Chrome 啟動參數會把下列主機指到 `127.0.0.1`：
 
 - 自動化路徑以 **Chromium 擴充功能載入** 為準
 - Microsoft Edge：`npm run install:edge` 手動載入 `dist/`（無 Edge 的 CI／VM 未驗證）
-- `launch_extension_context({ native_downloads: true })` 讓瀏覽器自行存檔到暫存設定檔內的 `downloads/`，用來驗證實際路徑（E16／E18／E19）
-- 其他測試中 Playwright 會攔截下載串流，分類結果以 IndexedDB 紀錄為準；**不搬檔**仍以 `chrome.downloads.filename` 前後相等為硬條件
+- Playwright 預設會攔截下載，分類結果以 IndexedDB 紀錄為準；**不搬檔**仍以 `chrome.downloads.filename` 前後相等為硬條件
+- 要驗證檔案實際存到哪裡，用 `launch_extension_context({ native_downloads: true })`：恢復瀏覽器原本的下載流程並觸發 `onDeterminingFilename`，檔案存到臨時 profile 的下載資料夾。此模式下 `download.saveAs()` 不能用，所以 E3／E4 仍用預設模式
+- 無痕視窗：`manifest.json` 設為 `"incognito": "not_allowed"`，由瀏覽器阻擋，沒有另外的 e2e
 
 ## 8. 與 ROADMAP／Issues 對齊
 

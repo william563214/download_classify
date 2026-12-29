@@ -15,12 +15,28 @@ import {
   get_unclassified_downloads,
   init_storage,
 } from "../shared/storage";
+import { t } from "../shared/i18n";
 import type { RuntimeMessage } from "../shared/types";
+
+function save_failed(error: unknown): { ok: false; error: string } {
+  console.error("save failed", error);
+  return { ok: false, error: t("errorSaveFailed") };
+}
 
 async function load_caches(): Promise<void> {
   await init_storage();
-  await init_attribution_cache();
-  await init_download_cache();
+  try {
+    await init_attribution_cache();
+  } catch (error) {
+    // downloads can still be classified without the remembered clicks and tabs
+    console.error("loading attribution data failed", error);
+  }
+  try {
+    await init_download_cache();
+  } catch (error) {
+    // the download handlers read the rules again before the next download
+    console.error("loading the rules failed", error);
+  }
 }
 
 // MV3 only delivers the event that woke the worker to listeners registered
@@ -87,12 +103,12 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
   }
 
   if (message?.type === "SAVE_SITE_CLASSIFICATION") {
-    void upsert_site_classification(message.payload).then(sendResponse);
+    void upsert_site_classification(message.payload).catch(save_failed).then(sendResponse);
     return true;
   }
 
   if (message?.type === "SAVE_RULE_FROM_UNCLASSIFIED") {
-    void save_rule_from_unclassified(message.payload).then(sendResponse);
+    void save_rule_from_unclassified(message.payload).catch(save_failed).then(sendResponse);
     return true;
   }
 

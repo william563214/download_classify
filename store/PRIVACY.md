@@ -23,6 +23,10 @@
 | 歸因候選清單 | `chrome.storage.session` | 歸因詢問網站下載完成時的選項 |
 | 已略過詢問的下載 ID | `chrome.storage.session` | 避免重複彈窗 |
 
+## 無痕（InPrivate）視窗
+
+本擴充功能不支援無痕視窗（`manifest.json` 設為 `"incognito": "not_allowed"`），瀏覽器不會讓它在無痕視窗中執行，因此不會分類或記錄無痕視窗中的下載、來源頁面與點擊。
+
 ## 歸因與隱私
 
 - **平常下載**：以直接點到該檔案的連結所在頁面、referrer 或目前分頁為來源，不自動套用跨站 A→B 歸因。點擊連結的頁面網址與標題會寫入本機下載紀錄
@@ -42,7 +46,7 @@
 | `tabs` | 取得目前分頁與 opener 資訊 |
 | `webNavigation` | 記錄分頁導覽以輔助來源解析 |
 | `windows` | 開啟分類與歸因詢問視窗 |
-| `<all_urls>` | Content Script 記錄外連點擊（不修改網頁） |
+| `<all_urls>`（`content_scripts.matches`） | Content Script 記錄外連點擊（不修改網頁）；未要求 `host_permissions` |
 
 ## 第三方服務
 

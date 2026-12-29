@@ -32,6 +32,7 @@ let memory_rules: ClassificationRule[] = [];
 let memory_site_rules: SiteClassificationRule[] = [];
 let memory_extension_rules: ExtensionRule[] = [];
 let memory_rename: RenameOptions = { ...default_rename };
+let cache_loaded = false;
 
 export function get_pending_classification(download_id: number): PendingClassification | undefined {
   return pending_classifications.get(download_id);
@@ -49,6 +50,14 @@ export async function init_download_cache(): Promise<void> {
   memory_extension_rules = extension_rules;
   memory_rename = settings.rename;
   refresh_settings_cache(settings);
+  cache_loaded = true;
+}
+
+/** Retry a failed startup read; empty rules would file downloads into fallback folders. */
+async function ensure_download_cache(): Promise<void> {
+  if (!cache_loaded) {
+    await init_download_cache();
+  }
 }
 
 export async function refresh_download_cache(): Promise<void> {
@@ -107,7 +116,12 @@ async function finalize_completed_download(
   item: chrome.downloads.DownloadItem,
   record: DownloadRecord
 ): Promise<void> {
-  await store_attribution_candidates_for_download(item, record);
+  try {
+    await store_attribution_candidates_for_download(item, record);
+  } catch (error) {
+    // the classification prompt does not need the candidates
+    console.error("storing attribution candidates failed", error);
+  }
   // another extension may start hundreds of downloads; those wait in the popup list
   if (!item.byExtensionId) {
     await maybe_prompt_after_download(record);
@@ -126,6 +140,7 @@ export function register_download_handlers(ready: Promise<void>): void {
 
   chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     ready
+      .then(ensure_download_cache)
       .then(() => apply_download_filename(item, suggest))
       .then((pending) => enqueue(() => store_classification(item, pending)))
       .catch((error) => {
@@ -137,7 +152,10 @@ export function register_download_handlers(ready: Promise<void>): void {
   });
 
   chrome.downloads.onCreated.addListener((item) => {
-    enqueue(() => handle_download_created(item));
+    enqueue(async () => {
+      await ensure_download_cache();
+      await handle_download_created(item);
+    });
   });
 
   chrome.downloads.onChanged.addListener((delta) => {

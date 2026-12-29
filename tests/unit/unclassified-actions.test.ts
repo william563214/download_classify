@@ -3,6 +3,7 @@ import type { ClassificationRule, DownloadRecord } from "../../src/shared/types"
 
 let record: DownloadRecord;
 let rules: ClassificationRule[];
+let save_error: Error | null = null;
 
 const patch = async (_id: number, fields: Partial<DownloadRecord>) => {
   record = { ...record, ...fields };
@@ -21,6 +22,9 @@ vi.mock("../../src/shared/storage", () => ({
   get_download_record: async () => record,
   get_rules: async () => rules,
   save_rules: async (next: ClassificationRule[]) => {
+    if (save_error) {
+      throw save_error;
+    }
     rules = next;
   },
   mark_attribution_inquiry_dismissed: (id: number) =>
@@ -65,6 +69,7 @@ const { confirm_attribution_only, save_rule_from_unclassified } = await import(
 describe("confirming a source and saving a rule", () => {
   beforeEach(() => {
     rules = [];
+    save_error = null;
     record = {
       download_id: 1,
       download_site: "mega.test",
@@ -107,8 +112,20 @@ describe("confirming a source and saving a rule", () => {
     expect(record).toEqual(before);
   });
 
+  it("leaves the record alone when the rule cannot be stored", async () => {
+    const before = record;
+    save_error = new Error("disk full");
+    await expect(
+      save_rule_from_unclassified({
+        ...payload,
+        selected_attribution_id: "forum.test::http://forum.test/",
+      })
+    ).rejects.toThrow("disk full");
+    expect(record).toEqual(before);
+  });
+
   it("rejects drive and parent folders before changing anything", async () => {
-    for (const target_folder of ["D:\\Media", "../Up"]) {
+    for (const target_folder of ["D:\\Media", "/C:/x", "../Up"]) {
       const result = await save_rule_from_unclassified({
         ...payload,
         target_folder,

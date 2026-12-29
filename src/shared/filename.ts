@@ -22,14 +22,6 @@ export function sanitize_folder(folder: string): string {
   return folder.split(/[/\\]/).map(sanitize_segment).filter(Boolean).join("/");
 }
 
-/** Paths that point outside the download folder; forms should reject these with a message. */
-export function is_unsafe_folder(folder: string): boolean {
-  return (
-    /^\s*[a-z]:/i.test(folder) ||
-    folder.split(/[/\\]/).some((segment) => segment.trim() === "..")
-  );
-}
-
 export function apply_rename(
   basename: string,
   attributed_site: string,
