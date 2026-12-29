@@ -119,3 +119,7 @@ footer {
   align-items: center;
   gap: 12px;
 }
+
+.status.error {
+  color: #a4262c;
+}

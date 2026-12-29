@@ -29,7 +29,8 @@ export function suggest_rule_defaults(record: DownloadRecord): {
   return {
     use_source_site: has_distinct_source,
     use_download_site: !has_distinct_source && Boolean(record.download_site),
-    use_extension: Boolean(extension),
+    // conditions are OR: next to a site, the extension would capture every other site too
+    use_extension: Boolean(extension) && !has_distinct_source && !record.download_site,
     use_filename: false,
     name: has_distinct_source
       ? t("ruleNameDownloadFromSite", record.attributed_site)

@@ -1,4 +1,5 @@
 import type { CurrentSiteStatus, DownloadRecord, SiteMatchTarget } from "../shared/types";
+import { is_folder_allowed } from "../shared/form-input";
 import { apply_document_i18n, t } from "../shared/i18n";
 import { format_match_role } from "../shared/site-status";
 
@@ -35,6 +36,11 @@ function fill_site_classify_form(status: CurrentSiteStatus): void {
   match_select.value = rule?.match_target ?? "source";
   id_input.value = rule?.id ?? "";
   host_input.value = status.hostname;
+
+  const scope = document.getElementById("site-rule-scope");
+  if (scope) {
+    scope.textContent = t("popupRuleScope", rule?.host ?? status.hostname);
+  }
 }
 
 function render_current_site(status: CurrentSiteStatus): void {
@@ -126,12 +132,23 @@ async function save_site_classification(event: Event): Promise<void> {
   event.preventDefault();
 
   const status_el = document.getElementById("site-save-status");
+  const show_status = (message: string, ok: boolean): void => {
+    if (status_el) {
+      status_el.textContent = message;
+      status_el.className = ok ? "site-save-status ok" : "site-save-status error";
+    }
+  };
   const name = (document.getElementById("site-rule-name") as HTMLInputElement).value;
   const target_folder = (document.getElementById("site-rule-folder") as HTMLInputElement).value;
   const match_target = (document.getElementById("site-rule-match-target") as HTMLSelectElement)
     .value as SiteMatchTarget;
   const id = (document.getElementById("site-rule-id") as HTMLInputElement).value;
   const host = (document.getElementById("site-rule-host") as HTMLInputElement).value;
+
+  if (!is_folder_allowed(target_folder)) {
+    show_status(t("errorFolderInvalid", target_folder), false);
+    return;
+  }
 
   const result = (await chrome.runtime.sendMessage({
     type: "SAVE_SITE_CLASSIFICATION",
@@ -144,10 +161,7 @@ async function save_site_classification(event: Event): Promise<void> {
     },
   })) as { ok: boolean; error?: string };
 
-  if (status_el) {
-    status_el.textContent = result.ok ? t("popupSaved") : (result.error ?? t("errorSaveFailed"));
-    status_el.className = result.ok ? "site-save-status ok" : "site-save-status error";
-  }
+  show_status(result.ok ? t("popupSaved") : (result.error ?? t("errorSaveFailed")), result.ok);
 
   if (result.ok) {
     const refreshed = await get_current_site_status();

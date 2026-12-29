@@ -3,8 +3,9 @@
 本目錄存放商店描述、隱私政策與上架用 zip。`manifest` 實際權限見專案根目錄 `manifest.json`：
 
 ```json
+"content_scripts": [{ "matches": ["<all_urls>"], ... }],
 "permissions": ["downloads", "storage", "tabs", "webNavigation", "windows"],
-"host_permissions": ["<all_urls>"]
+"incognito": "not_allowed"
 ```
 
 ## 打包上架 zip（建議）
@@ -19,7 +20,7 @@ npm run pack:store
 
 `pack:store`／`pack` 會依序：
 
-1. 執行 `npm run build`（含 typecheck + Vite 建置）
+1. 執行 `npm run build`（含 typecheck + Vite 建置；會先清空 `dist/`，舊檔不會混入 zip）
 2. 刪除舊的 `store/download-classify.zip`（若存在）
 3. 將 `dist/` 內容壓成 `store/download-classify.zip`
 
@@ -132,7 +133,7 @@ python scripts/capture_store_screenshots.py
 | `tabs` | 取得發起下載的分頁與 opener，解析來源網域 |
 | `webNavigation` | 記錄同分頁導覽，輔助來源解析與歸因候選 |
 | `windows` | 開啟分類／歸因詢問彈窗 |
-| `<all_urls>`（host_permissions） | 輕量 Content Script 記錄外連點擊，不修改網頁內容、不讀取頁面敏感表單 |
+| `<all_urls>`（`content_scripts.matches`） | 輕量 Content Script 記錄外連點擊，不修改網頁內容、不讀取頁面敏感表單 |
 
 ## 隱私政策摘要
 
@@ -140,7 +141,8 @@ python scripts/capture_store_screenshots.py
 
 ## 審核注意事項
 
-- `<all_urls>` 僅用於外連點擊追蹤，非資料收集
+- `<all_urls>` 僅用於 Content Script 的外連點擊追蹤，非資料收集；未要求 `host_permissions`，背景程式沒有跨站存取權
+- 不支援無痕（InPrivate）視窗：`"incognito": "not_allowed"`，不會記錄無痕視窗中的下載
 - `storage` 僅本機 local／session，不等於也不會把下載檔案上傳到雲端或跨裝置同步
 - 強調資料僅存本機
 - 分類 ≠ 歸因；A→B 歸因需使用者於詢問頁確認，非自動套用

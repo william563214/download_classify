@@ -26,6 +26,25 @@
 
   "errorHostRequired": { "message": "Please enter a domain" },
   "errorFolderRequired": { "message": "Please enter a target folder" },
+  "errorHostInvalid": {
+    "message": "Domain \"$1$\" cannot be used: enter one domain per field or line, without spaces or commas",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
+  "errorExtensionInvalid": {
+    "message": "Extension \"$1$\" cannot be used: enter for example zip, and only one per row in the extension mapping",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
+  "optionsLoadFailed": { "message": "Settings could not be loaded. Reload the page. Saving is disabled so that no rules are erased" },
+  "errorFolderInvalid": {
+    "message": "Target folder \"$1$\" cannot be used: enter a path inside the download folder, without a drive letter or ..",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "errorNoAttributionCandidates": { "message": "No attribution candidates available" },
   "errorDownloadNotFound": { "message": "Download record not found" },
   "errorMatchersRequired": { "message": "Select at least one match condition" },
@@ -76,6 +95,12 @@
   "popupMatchTargetDownload": { "message": "Download site" },
   "popupMatchTargetEither": { "message": "Source or download site" },
   "popupSaveSiteRule": { "message": "Save site classification" },
+  "popupRuleScope": {
+    "message": "Applies to: $1$ (including subdomains)",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
   "popupUnclassifiedSection": { "message": "Unclassified downloads" },
   "popupTodayStats": { "message": "Today's categories" },
   "popupRecentDownloads": { "message": "Recent downloads" },
@@ -200,6 +225,7 @@
   "classifyFolderPlaceholder": { "message": "e.g. Work/Docs" },
   "classifyPriority": { "message": "Priority (lower numbers win)" },
   "classifyMatchers": { "message": "Match conditions" },
+  "classifyMatchAnyNote": { "message": "When several conditions are ticked, matching any one of them applies this rule" },
   "classifyMatchSourceSite": { "message": "Source site:" },
   "classifyMatchDownloadSite": { "message": "Download site:" },
   "classifyMatchExtension": { "message": "Extension:" },
