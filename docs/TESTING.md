@@ -86,7 +86,7 @@
 | E9 | 背景程式被停止後的第一筆下載 | 下載事件喚醒背景程式後仍套用網站分類並留下紀錄 | `tests/e2e/e9-worker-wakeup.spec.ts`；chrome mock 測試見 `tests/unit/worker-startup.test.ts` |
 | E10 | 確認過 A→B 後再次從 A 到 B 下載 | 詢問頁預選 A 並標示；**未確認前不寫入 A** | `tests/e2e/e10-preselect-attribution.spec.ts` |
 | E12 | 用詢問頁的預設勾選建規則，再從別站下載同副檔名 | 規則只含網站；別站的檔案不進該資料夾且仍算未分類 | `tests/e2e/e12-prompt-defaults.spec.ts`（`native_downloads`） |
-| E13 | 設定頁編輯與儲存 | 保留別處新增的規則與未儲存的編輯；整理網域與副檔名；拒絕無效資料夾；寫入失敗會顯示 | `tests/e2e/e13-options-rules.spec.ts` |
+| E13 | 設定頁編輯與儲存 | 保留別處新增的規則與未儲存的編輯；兩個設定分頁只寫入各自改過的區塊；只整理新輸入的網域與副檔名，舊資料保留原樣且不影響現有規則；拒絕無效輸入；寫入或載入失敗會顯示，且不清空規則 | `tests/e2e/e13-options-rules.spec.ts` |
 
 ### E5 硬規則 #3 斷言訊號
 

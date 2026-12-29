@@ -72,7 +72,7 @@ export async function launch_extension_context({ native_downloads = false } = {}
     acceptDownloads: true,
     downloadsPath: downloads_dir,
     // macOS: Chromium otherwise drops temp files in the real ~/Downloads
-    env: { ...process.env, CFFIXED_USER_HOME: user_data_dir },
+    env: { ...process.env, HOME: user_data_dir, CFFIXED_USER_HOME: user_data_dir },
     args: [
       `--disable-extensions-except=${dist_path()}`,
       `--load-extension=${dist_path()}`,

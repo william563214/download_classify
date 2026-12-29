@@ -52,6 +52,10 @@ function open_db(): Promise<IDBDatabase> {
       };
       request.onsuccess = () => resolve(request.result);
     });
+    // let the next call try again
+    db_promise.catch(() => {
+      db_promise = null;
+    });
   }
   return db_promise;
 }
@@ -86,7 +90,12 @@ export async function init_storage(): Promise<void> {
     console.error("storing default settings failed", error);
   }
 
-  await open_db();
+  try {
+    await open_db();
+  } catch (error) {
+    // classifying needs only the rules, not the download records
+    console.error("opening the download records failed", error);
+  }
 }
 
 export async function get_settings(): Promise<AppSettings> {

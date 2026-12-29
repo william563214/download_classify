@@ -26,6 +26,19 @@
 
   "errorHostRequired": { "message": "請填寫網域" },
   "errorFolderRequired": { "message": "請填寫目標資料夾" },
+  "errorHostInvalid": {
+    "message": "網域「$1$」無法使用：每格或每行只能填一個網域，不能有空白或逗號",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
+  "errorExtensionInvalid": {
+    "message": "副檔名「$1$」無法使用：例如填寫 zip，副檔名對照表每格只能填一個",
+    "placeholders": {
+      "1": { "content": "$1" }
+    }
+  },
+  "optionsLoadFailed": { "message": "設定載入失敗，請重新整理頁面。載入完成前無法儲存，以免清空規則" },
   "errorFolderInvalid": {
     "message": "目標資料夾「$1$」無法使用：請填寫下載資料夾內的路徑，不能有磁碟代號或 ..",
     "placeholders": {

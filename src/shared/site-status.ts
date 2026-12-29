@@ -69,8 +69,10 @@ export function resolve_site_status(
   settings: AppSettings
 ): Omit<CurrentSiteStatus, "page_title" | "page_url" | "unsupported_page"> {
   const classification_matches: SiteRuleMatch[] = [];
+  // same order as classify_by_site, so the popup shows and edits the rule that applies
+  const ordered_site_rules = [...site_rules].sort((a, b) => a.priority - b.priority);
 
-  for (const rule of site_rules) {
+  for (const rule of ordered_site_rules) {
     const role = site_rule_applies_to_host(rule, hostname);
     if (!role) {
       continue;
@@ -100,7 +102,7 @@ export function resolve_site_status(
     attribution.inquiry_enabled && is_inquiry_site(hostname, attribution.inquiry_sites);
   const known_file_host = is_known_file_host(hostname, attribution.known_file_hosts);
   const site_rule =
-    site_rules.find(
+    ordered_site_rules.find(
       (rule) => rule.enabled && rule.host.trim() && host_matches_site(hostname, rule.host)
     ) ?? null;
 

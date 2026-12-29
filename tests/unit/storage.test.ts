@@ -45,4 +45,19 @@ describe("storage errors", () => {
     const { init_storage } = await import("../../src/shared/storage");
     await expect(init_storage()).resolves.toBeUndefined();
   });
+
+  it("still starts when the records cannot be opened, and opens them again later", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const open = vi.fn(() => {
+      const request: { onerror?: () => void; error: Error } = { error: new Error("no database") };
+      queueMicrotask(() => request.onerror?.());
+      return request;
+    });
+    vi.stubGlobal("indexedDB", { open });
+    const { count_download_records, init_storage } = await import("../../src/shared/storage");
+    await expect(init_storage()).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalled();
+    await expect(count_download_records()).rejects.toThrow("no database");
+    expect(open).toHaveBeenCalledTimes(2);
+  });
 });

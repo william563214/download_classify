@@ -25,7 +25,12 @@ function save_failed(error: unknown): { ok: false; error: string } {
 
 async function load_caches(): Promise<void> {
   await init_storage();
-  await init_attribution_cache();
+  try {
+    await init_attribution_cache();
+  } catch (error) {
+    // downloads can still be classified without the remembered clicks and tabs
+    console.error("loading attribution data failed", error);
+  }
   await init_download_cache();
 }
 

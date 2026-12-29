@@ -66,20 +66,20 @@
       <h2 data-i18n="optionsSiteRulesSection">網站分類</h2>
       <p class="hint" data-i18n="optionsSiteRulesHint">依網域將下載自動分到指定資料夾。支援子網域（例如 fantia.jp 會匹配 www.fantia.jp）</p>
       <div id="site-rules-container"></div>
-      <button type="button" id="add-site-rule" data-i18n="optionsAddSiteRule">新增網站分類</button>
+      <button type="button" id="add-site-rule" data-needs-load disabled data-i18n="optionsAddSiteRule">新增網站分類</button>
     </section>
 
     <section>
       <h2 data-i18n="optionsCustomRulesSection">自定義分類規則</h2>
       <p class="hint" data-i18n="optionsCustomRulesHint">進階規則，可組合檔名、副檔名、來源頁面等。同一規則內多個條件為 OR 任一命中即匹配</p>
       <div id="rules-container"></div>
-      <button type="button" id="add-rule" data-i18n="optionsAddRule">新增規則</button>
+      <button type="button" id="add-rule" data-needs-load disabled data-i18n="optionsAddRule">新增規則</button>
     </section>
 
     <section>
       <h2 data-i18n="optionsExtensionRulesSection">副檔名對照表</h2>
       <div id="extension-rules-container"></div>
-      <button type="button" id="add-extension-rule" data-i18n="optionsAddExtensionRule">新增副檔名規則</button>
+      <button type="button" id="add-extension-rule" data-needs-load disabled data-i18n="optionsAddExtensionRule">新增副檔名規則</button>
     </section>
 
     <section>
@@ -92,15 +92,15 @@
 
     <section>
       <h2 data-i18n="optionsExportImportSection">規則匯出與匯入</h2>
-      <button type="button" id="export-rules" data-i18n="optionsExportRules">匯出規則 JSON</button>
+      <button type="button" id="export-rules" data-needs-load disabled data-i18n="optionsExportRules">匯出規則 JSON</button>
       <label class="row">
         <span data-i18n="optionsImportRules">匯入規則 JSON</span>
-        <input type="file" id="import-rules-file" accept="application/json" />
+        <input type="file" id="import-rules-file" data-needs-load disabled accept="application/json" />
       </label>
     </section>
 
     <footer>
-      <button type="button" id="save-settings" class="primary" data-i18n="optionsSaveSettings">儲存設定</button>
+      <button type="button" id="save-settings" data-needs-load disabled class="primary" data-i18n="optionsSaveSettings">儲存設定</button>
       <span id="save-status" class="status"></span>
     </footer>
 
