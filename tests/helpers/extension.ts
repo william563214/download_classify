@@ -14,6 +14,7 @@ export const mock_hosts = {
   fanbox: `http://fanbox.test:${mock_port}/`,
   mega: `http://mega.test:${mock_port}/`,
   forum: `http://forum.test:${mock_port}/`,
+  blog: `http://blog.test:${mock_port}/`,
 } as const;
 
 const host_resolver_rules = [
@@ -21,6 +22,8 @@ const host_resolver_rules = [
   `MAP fanbox.test 127.0.0.1`,
   `MAP mega.test 127.0.0.1`,
   `MAP forum.test 127.0.0.1`,
+  `MAP blog.test 127.0.0.1`,
+  `MAP cdn.test 127.0.0.1`,
   `MAP *.fanbox.test 127.0.0.1`,
 ].join(",");
 
@@ -40,7 +43,17 @@ export function assert_dist_ready(): void {
  * onDeterminingFilename. native_downloads restores the browser's own behavior
  * (files land in downloads_dir), but download.saveAs() no longer works.
  */
-export async function launch_extension_context({ native_downloads = false } = {}): Promise<{
+export async function launch_extension_context({
+  native_downloads = false,
+  profile_dir,
+  other_extension_dir,
+}: {
+  native_downloads?: boolean;
+  /** Reuse a profile, to test what survives a browser restart. */
+  profile_dir?: string;
+  /** Another unpacked extension to load next to this one. */
+  other_extension_dir?: string;
+} = {}): Promise<{
   context: BrowserContext;
   user_data_dir: string;
   downloads_dir: string;
@@ -48,20 +61,25 @@ export async function launch_extension_context({ native_downloads = false } = {}
   service_worker: Worker;
 }> {
   assert_dist_ready();
-  const user_data_dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
+  const user_data_dir =
+    profile_dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
   const downloads_dir = path.join(user_data_dir, "downloads");
   fs.mkdirSync(downloads_dir, { recursive: true });
   if (native_downloads) {
     // keep native downloads out of the real user's download folder
-    fs.mkdirSync(path.join(user_data_dir, "Default"));
-    fs.writeFileSync(
-      path.join(user_data_dir, "Default", "Preferences"),
-      JSON.stringify({
-        download: { default_directory: downloads_dir, prompt_for_download: false },
-        savefile: { default_directory: downloads_dir },
-      })
-    );
+    const preferences = path.join(user_data_dir, "Default", "Preferences");
+    if (!fs.existsSync(preferences)) {
+      fs.mkdirSync(path.dirname(preferences), { recursive: true });
+      fs.writeFileSync(
+        preferences,
+        JSON.stringify({
+          download: { default_directory: downloads_dir, prompt_for_download: false },
+          savefile: { default_directory: downloads_dir },
+        })
+      );
+    }
   }
+  const extensions = [dist_path(), other_extension_dir].filter(Boolean).join(",");
 
   const headed = process.env.E2E_HEADED === "1" || Boolean(process.env.DISPLAY);
   const context = await chromium.launchPersistentContext(user_data_dir, {
@@ -74,8 +92,8 @@ export async function launch_extension_context({ native_downloads = false } = {}
     // macOS: Chromium otherwise drops temp files in the real ~/Downloads
     env: { ...process.env, HOME: user_data_dir, CFFIXED_USER_HOME: user_data_dir },
     args: [
-      `--disable-extensions-except=${dist_path()}`,
-      `--load-extension=${dist_path()}`,
+      `--disable-extensions-except=${extensions}`,
+      `--load-extension=${extensions}`,
       `--host-resolver-rules=${host_resolver_rules}`,
       // plain-http downloads otherwise wait for the user to confirm them
       `--unsafely-treat-insecure-origin-as-secure=${Object.values(mock_hosts).join(",")}`,
@@ -85,10 +103,21 @@ export async function launch_extension_context({ native_downloads = false } = {}
     ],
   });
 
-  let service_worker = context.serviceWorkers()[0];
+  const is_own_worker = (worker: Worker) => worker.url().includes("/src/background/");
+  let service_worker = context.serviceWorkers().find(is_own_worker);
   if (!service_worker) {
-    service_worker = await context.waitForEvent("serviceworker", { timeout: 30_000 });
+    service_worker = await context.waitForEvent("serviceworker", {
+      timeout: 30_000,
+      predicate: is_own_worker,
+    });
   }
+
+  // the import at install writes back the settings it read before, over seeded ones
+  await service_worker.evaluate(async () => {
+    while (!(await chrome.storage.local.get("settings")).settings?.history_imported) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
 
   if (native_downloads) {
     const session = await context.newCDPSession(context.pages()[0] ?? (await context.newPage()));

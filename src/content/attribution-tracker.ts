@@ -49,26 +49,34 @@ function should_track_link(href: string, current_hostname: string): boolean {
   }
 }
 
+function report_link_click(event: MouseEvent): void {
+  const anchor = (event.target as Element | null)?.closest("a[href]") as HTMLAnchorElement | null;
+  if (!anchor) {
+    return;
+  }
+
+  const href = anchor.href;
+  if (!href || !should_track_link(href, location.hostname)) {
+    return;
+  }
+
+  send_message({
+    type: "LINK_CLICKED",
+    from_site: location.hostname,
+    from_page_url: location.href,
+    from_page_title: document.title,
+    to_url: href,
+  });
+}
+
+document.addEventListener("click", report_link_click, true);
 document.addEventListener(
-  "click",
+  "auxclick",
   (event) => {
-    const anchor = (event.target as Element | null)?.closest("a[href]") as HTMLAnchorElement | null;
-    if (!anchor) {
-      return;
+    // the middle button opens the link; the right button only opens a menu
+    if (event.button === 1) {
+      report_link_click(event);
     }
-
-    const href = anchor.href;
-    if (!href || !should_track_link(href, location.hostname)) {
-      return;
-    }
-
-    send_message({
-      type: "LINK_CLICKED",
-      from_site: location.hostname,
-      from_page_url: location.href,
-      from_page_title: document.title,
-      to_url: href,
-    });
   },
   true
 );

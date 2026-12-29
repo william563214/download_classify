@@ -1,6 +1,7 @@
 import { extract_basename, extract_hostname } from "../shared/matcher";
 import {
   get_all_download_ids,
+  get_download_record,
   get_extension_rules,
   get_rules,
   get_settings,
@@ -10,6 +11,7 @@ import {
 } from "../shared/storage";
 import type { DownloadRecord, ImportStats } from "../shared/types";
 import { build_context_from_urls, classify_download } from "./classifier";
+import { get_record_for_item } from "./download-handler";
 import { is_unclassified_result } from "../shared/unclassified";
 
 export async function import_download_history(force = false): Promise<ImportStats> {
@@ -19,9 +21,8 @@ export async function import_download_history(force = false): Promise<ImportStat
     return { imported: 0, skipped: existing.size, total: existing.size };
   }
 
-  const [items, existing_ids, rules, site_rules, extension_rules] = await Promise.all([
+  const [items, rules, site_rules, extension_rules] = await Promise.all([
     chrome.downloads.search({}),
-    get_all_download_ids(),
     get_rules(),
     get_site_rules(),
     get_extension_rules(),
@@ -31,12 +32,23 @@ export async function import_download_history(force = false): Promise<ImportStat
   let skipped = 0;
 
   for (const item of items) {
-    if (existing_ids.has(item.id)) {
+    if (await get_record_for_item(item)) {
       skipped += 1;
       continue;
     }
 
     const download_url = item.finalUrl || item.url;
+    const same_id = await get_download_record(item.id);
+    if (same_id?.download_url === download_url) {
+      // older versions kept the start time of an erased download when its id was reused
+      await upsert_download_record({
+        ...same_id,
+        started_at: new Date(item.startTime).toISOString(),
+      });
+      skipped += 1;
+      continue;
+    }
+
     const referrer_site = extract_hostname(item.referrer ?? "");
     const download_site = extract_hostname(download_url);
     const attributed_site = referrer_site || download_site;

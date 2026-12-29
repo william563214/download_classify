@@ -1,4 +1,5 @@
 import { fallback_folder } from "../shared/constants";
+import { sanitize_folder } from "../shared/filename";
 import { t } from "../shared/i18n";
 import {
   extract_basename,
@@ -44,8 +45,10 @@ function rule_matches(rule: ClassificationRule, input: ClassifyInput): boolean {
 
   if (matchers.source_page?.length) {
     checks.push(
-      matchers.source_page.some((pattern) =>
-        url_matches(input.context.attributed_page_url, pattern)
+      matchers.source_page.some(
+        (pattern) =>
+          url_matches(input.context.attributed_page_url, pattern) ||
+          url_matches(input.context.referrer_url ?? "", pattern)
       )
     );
   }
@@ -134,6 +137,11 @@ function sanitize_path_segment(value: string): string {
 }
 
 export function classify_download(input: ClassifyInput): ClassificationResult {
+  const result = find_classification(input);
+  return { ...result, target_folder: sanitize_folder(result.target_folder) };
+}
+
+function find_classification(input: ClassifyInput): ClassificationResult {
   const site_result = classify_by_site(input.context, input.site_rules);
   if (site_result) {
     return site_result;

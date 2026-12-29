@@ -8,5 +8,10 @@
     <h1>MEGA Mock</h1>
     <p>本機模擬歸因詢問站。</p>
     <a id="download-link" href="/files/shared-file.bin" download="shared-file.bin">下載分享檔</a>
+    <a id="redirect-link" href="/cdn-redirect">從另一台主機下載</a>
+    <a id="blob-link" download="blob-file.bin">以 blob 下載</a>
+    <script>
+      document.getElementById("blob-link").href = URL.createObjectURL(new Blob(["mock"]));
+    </script>
   </body>
 </html>

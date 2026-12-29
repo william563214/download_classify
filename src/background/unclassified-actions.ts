@@ -1,4 +1,6 @@
 import { build_rule_from_form } from "../shared/rule-builder";
+import { sanitize_folder } from "../shared/filename";
+import { is_folder_allowed } from "../shared/form-input";
 import { t } from "../shared/i18n";
 import {
   get_attribution_candidates,
@@ -15,13 +17,7 @@ import { close_classify_window, dismiss_unclassified_prompt } from "./unclassifi
 
 async function resolve_selected_candidate(download_id: number, selected_id?: string) {
   const candidates = await get_attribution_candidates(download_id);
-  if (!candidates.length) {
-    return null;
-  }
-  if (selected_id) {
-    return candidates.find((item) => item.id === selected_id) ?? candidates[0];
-  }
-  return candidates[0];
+  return candidates.find((item) => item.id === selected_id) ?? null;
 }
 
 export async function save_selected_attribution(
@@ -53,10 +49,18 @@ export async function save_rule_from_unclassified(
     return { ok: false, error: t("errorDownloadNotFound") };
   }
 
+  if (!is_folder_allowed(payload.target_folder)) {
+    return { ok: false, error: t("errorFolderInvalid", payload.target_folder) };
+  }
+
+  // no id means the source was already confirmed or never asked, so the record stands
   const candidate = await resolve_selected_candidate(
     payload.download_id,
     payload.selected_attribution_id
   );
+  if (payload.selected_attribution_id && !candidate) {
+    return { ok: false, error: t("errorNoAttributionCandidates") };
+  }
 
   const record_for_rule = candidate
     ? {
@@ -68,18 +72,6 @@ export async function save_rule_from_unclassified(
         attribution_confidence: candidate.confidence,
       }
     : record;
-
-  if (candidate) {
-    await update_download_attribution(
-      payload.download_id,
-      candidate.site,
-      candidate.page_url,
-      candidate.page_title,
-      candidate.method,
-      candidate.confidence
-    );
-    await mark_attribution_inquiry_dismissed(payload.download_id);
-  }
 
   const rule = build_rule_from_form({
     name: payload.name,
@@ -100,14 +92,32 @@ export async function save_rule_from_unclassified(
   const rules = await get_rules();
   rules.push(rule);
   await save_rules(rules);
-  await mark_download_classified(
-    payload.download_id,
-    rule.name,
-    rule.target_folder,
-    rule.id
-  );
-  await init_download_cache();
-  await dismiss_unclassified_prompt(payload.download_id);
+
+  // The rule is stored, so a later failure must not ask for a retry that adds it again.
+  try {
+    await init_download_cache();
+    if (candidate) {
+      await update_download_attribution(
+        payload.download_id,
+        candidate.site,
+        candidate.page_url,
+        candidate.page_title,
+        candidate.method,
+        candidate.confidence
+      );
+      await mark_attribution_inquiry_dismissed(payload.download_id);
+    }
+
+    await mark_download_classified(
+      payload.download_id,
+      rule.name,
+      sanitize_folder(rule.target_folder),
+      rule.id
+    );
+    await dismiss_unclassified_prompt(payload.download_id);
+  } catch (error) {
+    console.error("rule saved, but the download record was not updated", error);
+  }
 
   return { ok: true };
 }

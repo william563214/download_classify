@@ -87,6 +87,15 @@
 | E10 | 確認過 A→B 後再次從 A 到 B 下載 | 詢問頁預選 A 並標示；**未確認前不寫入 A** | `tests/e2e/e10-preselect-attribution.spec.ts` |
 | E12 | 用詢問頁的預設勾選建規則，再從別站下載同副檔名 | 規則只含網站；別站的檔案不進該資料夾且仍算未分類 | `tests/e2e/e12-prompt-defaults.spec.ts`（`native_downloads`） |
 | E13 | 設定頁編輯與儲存 | 保留別處新增的規則與未儲存的編輯；兩個設定分頁只寫入各自改過的區塊；只整理新輸入的網域與副檔名，舊資料與匯入的備份保留原樣且不影響現有規則；拒絕無效輸入；寫入或載入失敗會顯示，且不清空規則 | `tests/e2e/e13-options-rules.spec.ts` |
+| E14 | 確認歸因 → 關閉再從 Popup 開啟 → 建規則 | 來源與規則都維持已確認的 A；`..` 資料夾顯示錯誤 | `tests/e2e/e14-e19-attribution-filing.spec.ts` |
+| E15 | 詢問站經轉址或 `blob:` 提供檔案 | 仍詢問歸因；下次預選已確認的來源。候選只有網盤本身時不自動彈窗 | 同上 |
+| E16 | 目標資料夾或分隔符含瀏覽器拒絕的名稱 | 檔案實際存入紀錄所示的資料夾；分隔符 `/`、`\` 維持依網站分資料夾 | 同上（檔案實際落地） |
+| E17 | 頁面不送 referrer | 直接檔案連結依所在頁面分類，詢問頁顯示與儲存的來源一致；網盤頁的下載不會自動歸因到論壇 | 同上 |
+| E18 | 清除下載紀錄並重啟後編號重複 | 新下載不沿用舊紀錄，照常詢問 | 同上 |
+| E19 | 其他擴充功能啟動的下載 | 留下紀錄但不彈窗；可從 Popup 手動設定 | 同上 |
+| E20 | 從兩個網站直接連到同一詢問站的檔案，都用預設選項儲存；另測明確選過來源 | 紀錄與規則各自維持所在網站；明確選過的來源只在網盤頁下載時預選 | 同上 |
+| E21 | 論壇的檔案連結先轉址到等待頁，再從原網址給檔案 | 不自動歸因到論壇 | 同上 |
+| E22 | 用滑鼠中鍵點檔案連結 | 採用點擊當下的頁面；右鍵不記錄 | 同上 |
 
 ### E5 硬規則 #3 斷言訊號
 
@@ -128,7 +137,7 @@ tests/
 | 已有 `DISPLAY`（本機 GUI、macOS／Windows 桌面） | 直接 `playwright test` |
 | `E2E_HEADED=1` | 強制 headed |
 | Linux 無 `DISPLAY` 且有 `xvfb-run` | 自動 `xvfb-run -a playwright test` |
-| 其他（無 xvfb） | 嘗試 `headless=new`；若擴充載入失敗再安裝 xvfb |
+| 其他（無 xvfb） | 以完整 Chromium 執行 `headless=new`；若擴充載入失敗再安裝 xvfb |
 
 CI（`.github/workflows/ci.yml`）在 Ubuntu 安裝 xvfb 後跑 e2e；`typecheck`／`build`／`test:unit` 為必跑。
 
@@ -136,7 +145,7 @@ CI（`.github/workflows/ci.yml`）在 Ubuntu 安裝 xvfb 後跑 e2e；`typecheck
 
 Chrome 啟動參數會把下列主機指到 `127.0.0.1`：
 
-- `fantia.test` / `fanbox.test` / `mega.test` / `forum.test`
+- `fantia.test` / `fanbox.test` / `mega.test` / `forum.test` / `cdn.test`（檔案主機）
 
 ### 不搬檔硬斷言（E3／E4）
 

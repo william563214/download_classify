@@ -1,7 +1,7 @@
 import { extract_hostname, urls_related } from "../shared/matcher";
 import { t } from "../shared/i18n";
 import type { AttributionCandidate } from "../shared/attribution-candidate";
-import type { PendingAttribution, TabSourceInfo } from "../shared/types";
+import type { DownloadContext, PendingAttribution, TabSourceInfo } from "../shared/types";
 import { download_matches_page_context } from "./attribution";
 
 function candidate_id(site: string, page_url: string): string {
@@ -104,6 +104,48 @@ export function build_attribution_candidates(
   }
 
   return candidates;
+}
+
+/**
+ * Put the source the download is recorded under first, so the preselected choice is
+ * the one the prompt shows and saving a rule does not switch to another site.
+ */
+export function lead_with_recorded_source(
+  candidates: AttributionCandidate[],
+  recorded: DownloadContext
+): AttributionCandidate[] {
+  const id = candidate_id(recorded.attributed_site, recorded.attributed_page_url);
+  const match = candidates.find((item) => item.id === id);
+  if (match) {
+    // Keep the recorded method: "link_click" would mark the default choice as one the user made.
+    return [
+      {
+        ...match,
+        method: recorded.attribution_method,
+        confidence: recorded.attribution_confidence,
+      },
+      ...candidates.filter((item) => item !== match),
+    ];
+  }
+  if (!recorded.attributed_site) {
+    return candidates;
+  }
+  const label =
+    recorded.attribution_method === "download_url_fallback"
+      ? "attrCandidateDownloadOnly"
+      : "attrCandidateReferrer";
+  return [
+    {
+      id,
+      site: recorded.attributed_site,
+      page_url: recorded.attributed_page_url,
+      page_title: recorded.attributed_page_title,
+      method: recorded.attribution_method,
+      confidence: recorded.attribution_confidence,
+      label: t(label, recorded.attributed_site),
+    },
+    ...candidates,
+  ];
 }
 
 /**

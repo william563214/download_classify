@@ -1,6 +1,27 @@
 import type { RenameOptions } from "./types";
 import { extract_basename } from "./matcher";
 
+// Mirrors what Chromium rejects in a suggested path; one bad part makes it ignore
+// the whole suggestion and save to the download root.
+const illegal_characters = /[<>:"|?*\p{Cc}\p{Cf}\p{Noncharacter_Code_Point}]/gu;
+
+function replace_illegal(value: string): string {
+  return value.replace(illegal_characters, "_");
+}
+
+function sanitize_segment(segment: string): string {
+  return replace_illegal(segment)
+    .replace(/^[\s.~]+|[\s.~]+$/g, "")
+    .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9]|clock\$)(?=\.|$)/i, "$1_")
+    .replace(/^(conin\$|conout\$)$/i, "$1_")
+    .replace(/(^desktop\.ini|^thumbs\.db|\.(local|lnk|scf|url|\{[^.]*\}))$/i, "$1_");
+}
+
+/** The folder the browser will really use for a configured target folder. */
+export function sanitize_folder(folder: string): string {
+  return folder.split(/[/\\]/).map(sanitize_segment).filter(Boolean).join("/");
+}
+
 export function apply_rename(
   basename: string,
   attributed_site: string,
@@ -10,7 +31,7 @@ export function apply_rename(
     return basename;
   }
 
-  const domain = sanitize_domain(attributed_site);
+  const domain = replace_illegal(attributed_site);
   if (!domain) {
     return basename;
   }
@@ -35,10 +56,13 @@ export function build_classified_path(
 ): string {
   const basename = extract_basename(original_filename);
   const renamed = apply_rename(basename, attributed_site, rename);
-  const folder = target_folder.replace(/^\/+|\/+$/g, "");
-  return folder ? `${folder}/${renamed}` : renamed;
-}
-
-function sanitize_domain(domain: string): string {
-  return domain.replace(/[<>:"/\\|?*]/g, "_");
+  // a slash in the separator makes one folder per site, so clean each part
+  let safe_name = sanitize_folder(renamed) || renamed;
+  if (/\.(local|lnk|scf|url)$/i.test(basename)) {
+    // The browser refuses these and saves the file under its own name in the download
+    // root. That beats a changed extension, which no program would open.
+    safe_name = safe_name.replace(/_$/, "");
+  }
+  const folder = sanitize_folder(target_folder);
+  return folder ? `${folder}/${safe_name}` : safe_name;
 }

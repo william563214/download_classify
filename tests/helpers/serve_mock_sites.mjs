@@ -14,6 +14,8 @@ const host_to_site = {
   "fanbox.test": "fanbox",
   "mega.test": "mega",
   "forum.test": "forum",
+  "blog.test": "forum",
+  "cdn.test": "mega",
   "127.0.0.1": "fantia",
   localhost: "fantia",
 };
@@ -48,9 +50,63 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url === "/cdn-redirect") {
+    res.writeHead(302, { location: `http://cdn.test:${port}/files/shared-file.bin` });
+    res.end();
+    return;
+  }
+
+  // a file host page that sends no referrer and posts its form to its own address
+  if (url === "/no-referrer-page") {
+    if (req.method === "POST") {
+      res.writeHead(200, {
+        "content-type": "application/octet-stream",
+        "content-disposition": 'attachment; filename="self-post.bin"',
+      });
+      res.end("mock");
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "no-referrer",
+    });
+    res.end(`<form method="post"><button id="self-post">下載</button></form>
+      <a id="cdn-link" href="http://cdn.test:${port}/files/shared-file.bin">從另一台主機下載</a>`);
+    return;
+  }
+
+  // a file link that first sends new visitors to a waiting page without referrer
+  if (url === "/gated-file" && !req.headers.cookie?.includes("granted")) {
+    res.writeHead(302, { location: "/wait" });
+    res.end();
+    return;
+  }
+  if (url === "/gated-file") {
+    res.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-disposition": 'attachment; filename="gated.bin"',
+    });
+    res.end("mock");
+    return;
+  }
+  if (url === "/wait") {
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "no-referrer",
+    });
+    res.end('<form method="post" action="/grant"><button id="grant">下載</button></form>');
+    return;
+  }
+  if (url === "/grant") {
+    res.writeHead(302, { location: "/gated-file", "set-cookie": "granted=1" });
+    res.end();
+    return;
+  }
+
   const site = resolve_site(req.headers.host);
   const site_root = path.join(fixtures_root, site);
-  let relative = url === "/" ? "/index.html" : url;
+  const pathname = url.split("?")[0];
+  let relative = pathname === "/" ? "/index.html" : pathname;
   if (relative.startsWith("/files/")) {
     relative = relative;
   }
@@ -76,5 +132,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(port, "127.0.0.1", () => {
   console.log(`mock sites listening on http://127.0.0.1:${port}`);
-  console.log("hosts: fantia.test fanbox.test mega.test forum.test");
+  console.log("hosts: fantia.test fanbox.test mega.test forum.test blog.test cdn.test");
 });

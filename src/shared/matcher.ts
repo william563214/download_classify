@@ -4,7 +4,8 @@ export function extract_hostname(input: string): string {
   }
 
   try {
-    return new URL(input).hostname;
+    // new URL("blob:https://host/id").hostname is ""; the origin is embedded after the scheme
+    return new URL(input.replace(/^(blob|filesystem):/, "")).hostname;
   } catch {
     return "";
   }

@@ -16,6 +16,12 @@ describe("extract_hostname", () => {
     expect(extract_hostname("https://fantia.jp/posts/1")).toBe("fantia.jp");
   });
 
+  it("reads the embedded origin of blob and filesystem urls", () => {
+    expect(extract_hostname("blob:https://mega.nz/1da6-uuid")).toBe("mega.nz");
+    expect(extract_hostname("filesystem:https://mega.nz/temporary/a.zip")).toBe("mega.nz");
+    expect(extract_hostname("blob:null/1da6-uuid")).toBe("");
+  });
+
   it("returns empty for invalid or empty input", () => {
     expect(extract_hostname("")).toBe("");
     expect(extract_hostname("not-a-url")).toBe("");

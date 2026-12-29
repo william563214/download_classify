@@ -174,6 +174,15 @@ export async function save_tab_referrers(referrers: Record<number, string>): Pro
   await set_session(storage_keys.tab_referrers, referrers);
 }
 
+export async function get_tab_starts(): Promise<Record<number, string>> {
+  const starts = await get_session<Record<number, string>>(storage_keys.tab_starts);
+  return starts ?? {};
+}
+
+export async function save_tab_starts(starts: Record<number, string>): Promise<void> {
+  await set_session(storage_keys.tab_starts, starts);
+}
+
 export async function upsert_download_record(record: DownloadRecord): Promise<void> {
   const db = await open_db();
   await new Promise<void>((resolve, reject) => {
@@ -181,6 +190,8 @@ export async function upsert_download_record(record: DownloadRecord): Promise<vo
     tx.objectStore(records_store).put(record);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    // a transaction that fails at commit, such as on a full disk, only fires abort
+    tx.onabort = () => reject(tx.error);
   });
 }
 
@@ -370,8 +381,11 @@ export async function get_attribution_candidates(
   return all?.[download_id] ?? [];
 }
 
-/** Cross-site sources the user confirmed for this download site, most recent download first. */
-export async function get_confirmed_source_sites(download_site: string): Promise<string[]> {
+/** Cross-site sources the user confirmed for this file host, most recent download first. */
+export async function get_confirmed_source_sites(
+  host_site: string,
+  download_site: string
+): Promise<string[]> {
   const db = await open_db();
   const records = await new Promise<DownloadRecord[]>((resolve, reject) => {
     const tx = db.transaction(records_store, "readonly");
@@ -379,19 +393,23 @@ export async function get_confirmed_source_sites(download_site: string): Promise
     request.onsuccess = () => resolve(request.result as DownloadRecord[]);
     request.onerror = () => reject(request.error);
   });
-  return select_confirmed_source_sites(records, download_site);
+  return select_confirmed_source_sites(records, host_site, download_site);
 }
 
 export function select_confirmed_source_sites(
   records: DownloadRecord[],
-  download_site: string
+  host_site: string,
+  download_site = host_site
 ): string[] {
   // link_click / opener_tab are only ever written when the user confirms a candidate
   const sites = records
     .filter(
       (record) =>
-        record.download_site === download_site &&
-        record.attributed_site !== download_site &&
+        (record.host_site
+          ? record.host_site === host_site
+          : // older records only know the host that served the file
+            [host_site, download_site].includes(record.download_site)) &&
+        record.attributed_site !== host_site &&
         (record.attribution_method === "link_click" || record.attribution_method === "opener_tab")
     )
     .sort((a, b) => b.started_at.localeCompare(a.started_at))
