@@ -190,6 +190,34 @@ describe("build_context_from_urls", () => {
   });
 });
 
+describe("source page rules", () => {
+  it("match the clicked page or the shortened referrer older versions recorded", () => {
+    const classify = (pattern: string) =>
+      classify_download({
+        context: make_context({
+          attributed_page_url: "https://fantia.jp/posts/1",
+          referrer_url: "https://fantia.jp/",
+        }),
+        filename: "a.zip",
+        rules: [
+          {
+            id: "page",
+            name: "Page",
+            target_folder: "Page",
+            priority: 1,
+            enabled: true,
+            matchers: { source_page: [pattern] },
+          },
+        ],
+        site_rules: empty_site,
+        extension_rules: empty_ext,
+      }).matched_rule_id;
+    expect(classify("https://fantia.jp/posts/*")).toBe("page");
+    expect(classify("https://fantia.jp/")).toBe("page");
+    expect(classify("https://fantia.jp/other")).toBeNull();
+  });
+});
+
 describe("classify_download target folder", () => {
   it("returns the folder the browser will really use", () => {
     const classify = (site_folder: string, attributed_site = "fantia.jp") =>

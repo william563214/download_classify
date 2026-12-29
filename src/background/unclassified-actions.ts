@@ -72,18 +72,6 @@ export async function save_rule_from_unclassified(
       }
     : record;
 
-  if (candidate) {
-    await update_download_attribution(
-      payload.download_id,
-      candidate.site,
-      candidate.page_url,
-      candidate.page_title,
-      candidate.method,
-      candidate.confidence
-    );
-    await mark_attribution_inquiry_dismissed(payload.download_id);
-  }
-
   const rule = build_rule_from_form({
     name: payload.name,
     target_folder: payload.target_folder,
@@ -98,6 +86,18 @@ export async function save_rule_from_unclassified(
   const matcher_keys = Object.values(rule.matchers).filter((value) => value?.length);
   if (!matcher_keys.length) {
     return { ok: false, error: t("errorMatchersRequired") };
+  }
+
+  if (candidate) {
+    await update_download_attribution(
+      payload.download_id,
+      candidate.site,
+      candidate.page_url,
+      candidate.page_title,
+      candidate.method,
+      candidate.confidence
+    );
+    await mark_attribution_inquiry_dismissed(payload.download_id);
   }
 
   const rules = await get_rules();

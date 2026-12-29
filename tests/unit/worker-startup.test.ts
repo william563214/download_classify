@@ -252,7 +252,16 @@ describe("service worker startup", () => {
       imported: 0,
       skipped: 1,
     });
-    found = [{ ...item, state: "complete", startTime: "2026-02-01T00:00:00.000Z" }];
+    const other_url = "http://other.test/b.bin";
+    found = [
+      {
+        ...item,
+        state: "complete",
+        startTime: "2026-02-01T00:00:00.000Z",
+        url: other_url,
+        finalUrl: other_url,
+      },
+    ];
     expect(await send({ type: "IMPORT_HISTORY", force: true })).toMatchObject({
       imported: 1,
       skipped: 0,
@@ -330,6 +339,7 @@ describe("service worker startup", () => {
       attributed_page_url: "http://forum.test/post/1",
       // link_click is reserved for sources the user confirmed
       attribution_method: "referrer",
+      referrer_url: referrer,
     });
   });
 
@@ -342,5 +352,104 @@ describe("service worker startup", () => {
       referrer: "http://blog.test/",
     });
     expect(record.attributed_site).toBe("blog.test");
+  });
+
+  const page_loaded = (url: string) =>
+    listeners.committed[0]({ frameId: 0, tabId: 5, transitionType: "link", url });
+  const mega_file = { url: "https://mega.nz/a.zip", finalUrl: "https://mega.nz/a.zip" };
+
+  it.each([
+    ["direct link", mega_file],
+    ["redirect to a CDN", { ...mega_file, finalUrl: "https://cdn.test/a.zip" }],
+  ])("offers the recorded source first without a referrer: %s", async (_name, urls) => {
+    release_storage();
+    click("forum.test", mega_file.url);
+    const { record } = await run_download({ ...urls, referrer: "" });
+    expect(record.attributed_site).toBe("forum.test");
+    expect(saved_candidates.get(1)?.[0]).toMatchObject({
+      site: "forum.test",
+      page_url: "http://forum.test/post/1",
+    });
+  });
+
+  it("offers the recorded source first when it is the page in the active tab", async () => {
+    release_storage();
+    query_tabs.mockResolvedValue([{ id: 5, url: "https://mega.nz/file/1", title: "File" }]);
+    await run_download({ ...mega_file, referrer: "" });
+    expect(saved_candidates.get(1)?.[0]).toMatchObject({
+      site: "mega.nz",
+      page_url: "https://mega.nz/file/1",
+    });
+  });
+
+  it("does not reuse a click that opened a page as the source of a later download", async () => {
+    release_storage();
+    click("forum.test", mega_file.url);
+    page_loaded(mega_file.url);
+    // the page has no referrer policy and posts a form to its own address
+    const { record } = await run_download({ ...mega_file, referrer: "" });
+    expect(record.attributed_site).toBe("mega.nz");
+    expect(saved_candidates.get(1)).toContainEqual(expect.objectContaining({ site: "forum.test" }));
+  });
+
+  it("asks when the file host page sends no referrer and links to another host", async () => {
+    release_storage();
+    click("forum.test", "https://www.mediafire.com/file/1");
+    page_loaded("https://www.mediafire.com/file/1");
+    const file = "https://cdn.test/a.zip";
+    click("www.mediafire.com", file, "/file/1");
+    const { record } = await run_download({ url: file, finalUrl: file, referrer: "" });
+    expect(record.host_site).toBe("www.mediafire.com");
+    expect(saved_candidates.get(1)).toContainEqual(expect.objectContaining({ site: "forum.test" }));
+    expect(create_window).toHaveBeenCalledOnce();
+  });
+
+  it("does not open the window by itself when every choice is the file host", async () => {
+    release_storage();
+    const file = "https://cdn.test/a.zip";
+    click("mega.nz", file, "/file/1");
+    await run_download({ url: file, finalUrl: file, referrer: "https://mega.nz/" });
+    expect(saved_candidates.get(1)?.length).toBeGreaterThan(0);
+    expect(create_window).not.toHaveBeenCalled();
+    await send({ type: "OPEN_CLASSIFY_PROMPT", download_id: 1 });
+    expect(create_window).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the classification when the worker restarts before onChanged", async () => {
+    release_storage();
+    await settle();
+    listeners.created[0]({ ...item, filename: "" });
+    await vi.waitFor(() => expect(records.get(1)).toBeDefined());
+    listeners.determining[0](item, vi.fn());
+    await settle();
+
+    vi.resetModules();
+    listeners = {};
+    await import("../../src/background/service-worker");
+    release_storage();
+    listeners.changed[0]({ id: 1, state: { current: "complete" } });
+    await vi.waitFor(() => expect(records.get(1)?.state).toBe("complete"));
+    expect(records.get(1)).toMatchObject({
+      original_filename: "a.bin",
+      matched_rule_id: "site:fantia",
+      is_unclassified: false,
+    });
+  });
+
+  it("repairs only the start time of a record an older version kept under a reused id", async () => {
+    release_storage();
+    const { record } = await run_download({});
+    records.set(1, {
+      ...record,
+      started_at: "2025-12-01T00:00:00.000Z",
+      attributed_site: "forum.test",
+      attribution_method: "link_click",
+    });
+    const confirmed = records.get(1)!;
+    expect(await send({ type: "IMPORT_HISTORY", force: true })).toMatchObject({
+      imported: 0,
+      skipped: 1,
+    });
+    expect(records.get(1)).toEqual({ ...confirmed, started_at: item.startTime });
   });
 });

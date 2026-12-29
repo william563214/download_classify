@@ -80,7 +80,7 @@ function build_record_from_item(
 
   return {
     ...context,
-    host_site: existing?.host_site ?? find_inquiry_host(item),
+    host_site: existing?.host_site ?? find_inquiry_host(item, context.attributed_site),
     filename: extract_basename(item.filename),
     original_filename: original_basename,
     category: classification?.category ?? existing?.category ?? t("categoryOthers"),
@@ -107,7 +107,7 @@ async function finalize_completed_download(
   item: chrome.downloads.DownloadItem,
   record: DownloadRecord
 ): Promise<void> {
-  await store_attribution_candidates_for_download(item);
+  await store_attribution_candidates_for_download(item, record);
   // another extension may start hundreds of downloads; those wait in the popup list
   if (!item.byExtensionId) {
     await maybe_prompt_after_download(record);
@@ -127,6 +127,7 @@ export function register_download_handlers(ready: Promise<void>): void {
   chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     ready
       .then(() => apply_download_filename(item, suggest))
+      .then((pending) => enqueue(() => store_classification(item, pending)))
       .catch((error) => {
         console.error("download classification failed", error);
         // the browser holds the download until suggest() is called
@@ -149,7 +150,7 @@ export function register_download_handlers(ready: Promise<void>): void {
 async function apply_download_filename(
   item: chrome.downloads.DownloadItem,
   suggest: (result: chrome.downloads.DownloadFilenameSuggestion) => void
-): Promise<void> {
+): Promise<PendingClassification> {
   const original_basename = extract_basename(item.filename);
   const context = await resolve_download_context(item);
   const classification = classify_download({
@@ -167,16 +168,26 @@ async function apply_download_filename(
     memory_rename
   );
 
-  pending_classifications.set(item.id, {
-    context,
-    classification,
-    original_basename,
-  });
+  const pending = { context, classification, original_basename };
+  pending_classifications.set(item.id, pending);
 
   suggest({
     filename: classified_path,
     conflictAction: "uniquify",
   });
+  return pending;
+}
+
+/** Save the classification at once: the worker may stop before the next event, e.g. in a Save As dialog. */
+async function store_classification(
+  item: chrome.downloads.DownloadItem,
+  pending: PendingClassification
+): Promise<void> {
+  const existing = await get_record_for_item(item);
+  if (existing?.state === "complete") {
+    return;
+  }
+  await upsert_download_record(build_record_from_item(item, pending, existing, pending.context));
 }
 
 async function handle_download_created(item: chrome.downloads.DownloadItem): Promise<void> {

@@ -358,7 +358,10 @@ export async function get_attribution_candidates(
 }
 
 /** Cross-site sources the user confirmed for this file host, most recent download first. */
-export async function get_confirmed_source_sites(host_site: string): Promise<string[]> {
+export async function get_confirmed_source_sites(
+  host_site: string,
+  download_site: string
+): Promise<string[]> {
   const db = await open_db();
   const records = await new Promise<DownloadRecord[]>((resolve, reject) => {
     const tx = db.transaction(records_store, "readonly");
@@ -366,18 +369,22 @@ export async function get_confirmed_source_sites(host_site: string): Promise<str
     request.onsuccess = () => resolve(request.result as DownloadRecord[]);
     request.onerror = () => reject(request.error);
   });
-  return select_confirmed_source_sites(records, host_site);
+  return select_confirmed_source_sites(records, host_site, download_site);
 }
 
 export function select_confirmed_source_sites(
   records: DownloadRecord[],
-  host_site: string
+  host_site: string,
+  download_site = host_site
 ): string[] {
   // link_click / opener_tab are only ever written when the user confirms a candidate
   const sites = records
     .filter(
       (record) =>
-        (record.host_site ?? record.download_site) === host_site &&
+        (record.host_site
+          ? record.host_site === host_site
+          : // older records only know the host that served the file
+            [host_site, download_site].includes(record.download_site)) &&
         record.attributed_site !== host_site &&
         (record.attribution_method === "link_click" || record.attribution_method === "opener_tab")
     )

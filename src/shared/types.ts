@@ -73,6 +73,8 @@ export interface PendingAttribution {
   to_url: string;
   to_hostname: string;
   clicked_at: number;
+  /** The link opened a page, so it did not start a download itself. */
+  opened_page?: boolean;
   expires_at: number;
 }
 
@@ -91,6 +93,8 @@ export interface DownloadContext {
   download_site: string;
   attributed_site: string;
   attributed_page_url: string;
+  /** The browser's own referrer, when attributed_page_url came from a clicked link. */
+  referrer_url?: string;
   attributed_page_title: string;
   attribution_method: AttributionMethod;
   attribution_confidence: AttributionConfidence;

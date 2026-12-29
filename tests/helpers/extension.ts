@@ -82,7 +82,7 @@ export async function launch_extension_context(
     acceptDownloads: true,
     downloadsPath: downloads_dir,
     // macOS: Chromium otherwise drops temp files in the real ~/Downloads
-    env: { ...process.env, CFFIXED_USER_HOME: user_data_dir },
+    env: { ...process.env, HOME: user_data_dir, CFFIXED_USER_HOME: user_data_dir },
     args: [
       `--disable-extensions-except=${extensions}`,
       `--load-extension=${extensions}`,
@@ -130,6 +130,10 @@ export async function seed_storage(
       waitUntil: "domcontentloaded",
     });
     await page.evaluate(async (data) => {
+      // the import at install writes back the settings it read before, over the seeded ones
+      while (!(await chrome.storage.local.get("settings")).settings?.history_imported) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       await chrome.storage.local.set(data);
       await chrome.runtime.sendMessage({ type: "REFRESH_CACHE" });
     }, payload);

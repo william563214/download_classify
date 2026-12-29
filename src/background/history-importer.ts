@@ -1,6 +1,7 @@
 import { extract_basename, extract_hostname } from "../shared/matcher";
 import {
   get_all_download_ids,
+  get_download_record,
   get_extension_rules,
   get_rules,
   get_settings,
@@ -37,6 +38,17 @@ export async function import_download_history(force = false): Promise<ImportStat
     }
 
     const download_url = item.finalUrl || item.url;
+    const same_id = await get_download_record(item.id);
+    if (same_id?.download_url === download_url) {
+      // older versions kept the start time of an erased download when its id was reused
+      await upsert_download_record({
+        ...same_id,
+        started_at: new Date(item.startTime).toISOString(),
+      });
+      skipped += 1;
+      continue;
+    }
+
     const referrer_site = extract_hostname(item.referrer ?? "");
     const download_site = extract_hostname(download_url);
     const attributed_site = referrer_site || download_site;

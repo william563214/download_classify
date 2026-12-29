@@ -3,7 +3,7 @@ import { extract_basename } from "./matcher";
 
 // Mirrors what Chromium rejects in a suggested path; one bad part makes it ignore
 // the whole suggestion and save to the download root.
-const illegal_characters = /[<>:"/\\|?*\p{Cc}\p{Cf}\p{Noncharacter_Code_Point}]/gu;
+const illegal_characters = /[<>:"|?*\p{Cc}\p{Cf}\p{Noncharacter_Code_Point}]/gu;
 
 function replace_illegal(value: string): string {
   return value.replace(illegal_characters, "_");
@@ -12,8 +12,9 @@ function replace_illegal(value: string): string {
 function sanitize_segment(segment: string): string {
   return replace_illegal(segment)
     .replace(/^[\s.~]+|[\s.~]+$/g, "")
-    .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9]|clock\$|conin\$|conout\$)(?=\.|$)/i, "$1_")
-    .replace(/(^desktop\.ini|^thumbs\.db|\.(local|lnk|scf|url|\{.*\}))$/i, "$1_");
+    .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9]|clock\$)(?=\.|$)/i, "$1_")
+    .replace(/^(conin\$|conout\$)$/i, "$1_")
+    .replace(/(^desktop\.ini|^thumbs\.db|\.(local|lnk|scf|url|\{[^.]*\}))$/i, "$1_");
 }
 
 /** The folder the browser will really use for a configured target folder. */
@@ -39,7 +40,6 @@ export function apply_rename(
   }
 
   const domain = replace_illegal(attributed_site);
-  const separator = replace_illegal(rename.separator);
   if (!domain) {
     return basename;
   }
@@ -50,10 +50,10 @@ export function apply_rename(
   const extension_part = has_extension ? basename.slice(dot_index) : "";
 
   if (rename.domain_position === "suffix") {
-    return `${name_part}${separator}${domain}${extension_part}`;
+    return `${name_part}${rename.separator}${domain}${extension_part}`;
   }
 
-  return `${domain}${separator}${name_part}${extension_part}`;
+  return `${domain}${rename.separator}${name_part}${extension_part}`;
 }
 
 export function build_classified_path(
@@ -64,7 +64,13 @@ export function build_classified_path(
 ): string {
   const basename = extract_basename(original_filename);
   const renamed = apply_rename(basename, attributed_site, rename);
-  const safe_name = sanitize_segment(renamed) || renamed;
+  // a slash in the separator makes one folder per site, so clean each part
+  let safe_name = sanitize_folder(renamed) || renamed;
+  if (/\.(local|lnk|scf|url)$/i.test(basename)) {
+    // The browser refuses these and saves the file under its own name in the download
+    // root. That beats a changed extension, which no program would open.
+    safe_name = safe_name.replace(/_$/, "");
+  }
   const folder = sanitize_folder(target_folder);
   return folder ? `${folder}/${safe_name}` : safe_name;
 }

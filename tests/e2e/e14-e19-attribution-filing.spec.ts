@@ -140,6 +140,26 @@ for (const [name, link, download_site] of [
   });
 }
 
+test("E15 no window opens by itself when the file host is the only possible source", async () => {
+  const { context, service_worker, user_data_dir, extension_id } =
+    await launch_extension_context();
+  try {
+    await seed_storage(context, extension_id, { ...empty_rules, settings: settings(false) });
+    const page = await context.newPage();
+    await page.goto(mock_hosts.mega);
+    await page.locator("#redirect-link").click();
+    const [record] = await wait_for_complete(service_worker);
+    expect(record.host_site).toBe("mega.test");
+    await delay(1500);
+    expect(find_classify_pages(context)).toHaveLength(0);
+    const classify = await open_rule_from_popup(context, extension_id);
+    await expect(classify.locator('input[name="attribution-choice"]')).not.toHaveCount(0);
+  } finally {
+    await context.close();
+    fs.rmSync(user_data_dir, { recursive: true, force: true });
+  }
+});
+
 test("E16 files land in the recorded folder even when its name needed cleaning", async () => {
   const { context, service_worker, user_data_dir, downloads_dir, extension_id } =
     await launch_extension_context({ native_downloads: true });
@@ -163,8 +183,9 @@ test("E16 files land in the recorded folder even when its name needed cleaning",
       );
       expect(fs.existsSync(item.filename)).toBe(true);
       const saved = path.relative(fs.realpathSync(downloads_dir), fs.realpathSync(item.filename));
-      expect(path.dirname(saved).split(path.sep).join("/")).toBe(record.target_folder);
-      return saved.split(path.sep).join("/");
+      const saved_path = saved.split(path.sep).join("/");
+      expect(saved_path.startsWith(`${record.target_folder}/`)).toBe(true);
+      return saved_path;
     };
 
     expect(await download("Work/Docs")).toBe("Work/Docs/mega.test_shared-file.bin");
@@ -188,8 +209,14 @@ test("E16 files land in the recorded folder even when its name needed cleaning",
       // a parent folder per case, so none of them can pass by sharing a result
       expect(await download(`T${index}/${folder}`)).toMatch(new RegExp(`^T${index}/.+/mega`));
     }
-    for (const separator of ["|", ":", "/", "\\"]) {
+    for (const separator of ["|", ":"]) {
       expect(await download("Sep", separator)).toMatch(/^Sep\/mega\.test_shared-file/);
+    }
+    // a slash is a working way to get one folder per site
+    for (const [index, separator] of ["/", "\\"].entries()) {
+      expect(await download(`Slash${index}`, separator)).toBe(
+        `Slash${index}/mega.test/shared-file.bin`
+      );
     }
   } finally {
     await context.close();
@@ -220,6 +247,67 @@ test("E17 a link on a page without referrer is filed under that page's site", as
     fs.rmSync(user_data_dir, { recursive: true, force: true });
   }
 });
+
+test("E17 the window saves the source it shows for a direct link without referrer", async () => {
+  const { context, service_worker, user_data_dir, extension_id } =
+    await launch_extension_context();
+  try {
+    await seed_storage(context, extension_id, { ...empty_rules, settings: settings(true) });
+    const page = await context.newPage();
+    await page.goto(`${mock_hosts.forum}?post=1`);
+    await page.locator("#inquiry-link").click();
+    const classify = await wait_for_classify_page(context);
+    await expect(classify.locator('input[name="attribution-choice"]:checked')).toHaveValue(
+      /^forum\.test::/
+    );
+    await expect(classify.locator("#label-source-site")).toHaveText("forum.test");
+    await expect(classify.locator("#rule-name")).toHaveValue(/forum\.test/);
+    await expect(classify.locator("#match-source-site")).toBeChecked();
+    await classify.locator("#save-rule").click();
+    await expect
+      .poll(async () => (await get_local_storage(service_worker, ["rules"])).rules)
+      .toMatchObject([
+        { target_folder: "Sites/forum.test", matchers: { source_site: ["forum.test"] } },
+      ]);
+    const [record] = await get_download_records(service_worker);
+    expect(record).toMatchObject({
+      attributed_site: "forum.test",
+      attributed_page_url: `${mock_hosts.forum}?post=1`,
+    });
+  } finally {
+    await context.close();
+    fs.rmSync(user_data_dir, { recursive: true, force: true });
+  }
+});
+
+for (const button of ["#self-post", "#cdn-link"]) {
+  test(`E17 a file host page without referrer keeps its own source: ${button}`, async () => {
+    const { context, service_worker, user_data_dir, extension_id } =
+      await launch_extension_context();
+    try {
+      await seed_storage(context, extension_id, {
+        ...empty_rules,
+        site_rules: [site_rule("forum.test", "Sites/Forum")],
+        settings: settings(true),
+      });
+      const page = await context.newPage();
+      await page.goto(mock_hosts.forum);
+      await page.locator("#no-referrer-page-link").click();
+      await page.waitForURL(/no-referrer-page/);
+      await page.locator(button).click();
+      const [record] = await wait_for_complete(service_worker);
+      expect(record).toMatchObject({ attributed_site: "mega.test", host_site: "mega.test" });
+      expect(record.target_folder).not.toBe("Sites/Forum");
+      // the forum is offered, not applied
+      const classify = await wait_for_classify_page(context);
+      await expect(classify.locator(forum_radio)).toHaveCount(1);
+      await expect(classify.locator(forum_radio)).not.toBeChecked();
+    } finally {
+      await context.close();
+      fs.rmSync(user_data_dir, { recursive: true, force: true });
+    }
+  });
+}
 
 test("E18 a reused download id does not inherit the old record", async () => {
   const profile_dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-ext-"));
@@ -276,6 +364,8 @@ test("E19 downloads of other extensions are recorded without a prompt", async ()
     native_downloads: true,
   });
   try {
+    // also makes sure this extension has registered its listeners
+    await seed_storage(context, extension_id, { ...empty_rules, settings: settings(true) });
     const is_other = (worker: Worker) => worker.url().endsWith("/other.js");
     const other =
       context.serviceWorkers().find(is_other) ??

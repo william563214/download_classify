@@ -45,8 +45,10 @@ function rule_matches(rule: ClassificationRule, input: ClassifyInput): boolean {
 
   if (matchers.source_page?.length) {
     checks.push(
-      matchers.source_page.some((pattern) =>
-        url_matches(input.context.attributed_page_url, pattern)
+      matchers.source_page.some(
+        (pattern) =>
+          url_matches(input.context.attributed_page_url, pattern) ||
+          url_matches(input.context.referrer_url ?? "", pattern)
       )
     );
   }

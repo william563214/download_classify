@@ -97,6 +97,21 @@ describe("select_confirmed_source_sites", () => {
     ).toEqual([]);
   });
 
+  it("still finds records without a host page by the host that served the file", () => {
+    const old = record({ download_site: "files.host.test" });
+    expect(select_confirmed_source_sites([old], "www.host.test", "files.host.test")).toEqual([
+      "forum.test",
+    ]);
+    expect(select_confirmed_source_sites([old], "www.host.test", "other.host.test")).toEqual([]);
+    expect(
+      select_confirmed_source_sites(
+        [{ ...old, host_site: "other.test" }],
+        "www.host.test",
+        "files.host.test"
+      )
+    ).toEqual([]);
+  });
+
   it("ignores unconfirmed, same-site and other download-site records", () => {
     expect(
       select_confirmed_source_sites(

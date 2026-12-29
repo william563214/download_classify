@@ -96,6 +96,17 @@ describe("confirming a source and saving a rule", () => {
     expect(rules).toEqual([]);
   });
 
+  it("leaves the record alone when the rule has no match condition", async () => {
+    const before = record;
+    const result = await save_rule_from_unclassified({
+      ...payload,
+      use_source_site: false,
+      selected_attribution_id: "forum.test::http://forum.test/",
+    });
+    expect(result.ok).toBe(false);
+    expect(record).toEqual(before);
+  });
+
   it("rejects drive and parent folders before changing anything", async () => {
     for (const target_folder of ["D:\\Media", "../Up"]) {
       const result = await save_rule_from_unclassified({

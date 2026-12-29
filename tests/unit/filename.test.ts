@@ -47,7 +47,7 @@ describe("build_classified_path", () => {
 
 describe("sanitize_folder", () => {
   it("keeps folders the browser accepts", () => {
-    for (const folder of ["Work/Docs", "Media/Images", "圖片/2026 年", "v1.2", "COM0", "a~b", ""]) {
+    for (const folder of ["Work/Docs", "Media/Images", "圖片/2026 年", "v1.2", "COM0", "a~b", "Project.{v1.2}", "CONIN$.x", ""]) {
       expect(sanitize_folder(folder)).toBe(folder);
     }
     expect(sanitize_folder("/Abs/")).toBe("Abs");
@@ -71,6 +71,7 @@ describe("sanitize_folder", () => {
     ["a\u200bb\tc", "a_b_c"],
     ["👨\u200d👩", "👨_👩"],
     ["conin$", "conin$_"],
+    ["x.{abc}", "x.{abc}_"],
   ])("turns %j into %j", (input, expected) => {
     expect(sanitize_folder(input)).toBe(expected);
     expect(sanitize_folder(expected)).toBe(expected);
@@ -78,11 +79,34 @@ describe("sanitize_folder", () => {
 });
 
 describe("unsafe characters in the suggested path", () => {
-  it.each(["|", ":", "/", "\\"])("replaces separator %j", (separator) => {
+  it.each([
+    ["|", "Docs/x.test_a.zip"],
+    [":", "Docs/x.test_a.zip"],
+    ["/", "Docs/x.test/a.zip"],
+    ["\\", "Docs/x.test/a.zip"],
+    ["_/", "Docs/x.test_/a.zip"],
+  ])("cleans separator %j but keeps the per-site folder of a slash", (separator, expected) => {
     expect(build_classified_path("Docs ", "a.zip", "x.test", { ...prefix_rename, separator })).toBe(
-      "Docs/x.test_a.zip"
+      expected
     );
   });
+
+  it("keeps a slash in the suffix position", () => {
+    expect(
+      build_classified_path("Docs", "a.txt", "x.test", { ...suffix_rename, separator: "/" })
+    ).toBe("Docs/a/x.test.txt");
+  });
+
+  it.each(["a.url", "a.LNK", "a.scf", "settings.local"])(
+    "never changes the file's own extension: %s",
+    (name) => {
+      const plain = { ...prefix_rename, add_source_domain: false };
+      expect(build_classified_path("Docs", name, "x.test", plain)).toBe(`Docs/${name}`);
+      expect(build_classified_path("Docs", name, "x.test", prefix_rename)).toBe(
+        `Docs/x.test_${name}`
+      );
+    }
+  );
 
   it("keeps a domain suffix from producing a blocked extension", () => {
     expect(build_classified_path("Docs", "README", "nas.local", suffix_rename)).toBe(

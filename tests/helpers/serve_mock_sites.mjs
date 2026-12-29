@@ -55,6 +55,25 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // a file host page that sends no referrer and posts its form to its own address
+  if (url === "/no-referrer-page") {
+    if (req.method === "POST") {
+      res.writeHead(200, {
+        "content-type": "application/octet-stream",
+        "content-disposition": 'attachment; filename="self-post.bin"',
+      });
+      res.end("mock");
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "no-referrer",
+    });
+    res.end(`<form method="post"><button id="self-post">下載</button></form>
+      <a id="cdn-link" href="http://cdn.test:${port}/files/shared-file.bin">從另一台主機下載</a>`);
+    return;
+  }
+
   const site = resolve_site(req.headers.host);
   const site_root = path.join(fixtures_root, site);
   const pathname = url.split("?")[0];

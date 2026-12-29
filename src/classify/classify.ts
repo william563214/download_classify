@@ -169,12 +169,10 @@ function fill_form(record: DownloadRecord): void {
   filename_box.checked = defaults.use_filename;
   extension_box.disabled = !extension;
 
-  if (!has_attribution_inquiry) {
-    (document.getElementById("match-source-site") as HTMLInputElement).checked =
-      defaults.use_source_site;
-    (document.getElementById("match-download-site") as HTMLInputElement).checked =
-      defaults.use_download_site;
-  }
+  (document.getElementById("match-source-site") as HTMLInputElement).checked =
+    defaults.use_source_site;
+  (document.getElementById("match-download-site") as HTMLInputElement).checked =
+    defaults.use_download_site;
 }
 
 function hide_attribution_section(): void {
@@ -228,13 +226,14 @@ async function load_page(): Promise<void> {
     return;
   }
 
-  // a confirmed source is final; offering the choices again would preselect another one
-  if (!record.attribution_inquiry_dismissed) {
-    render_attribution_candidates(candidates, record);
-  }
   needs_classification = record.is_unclassified && !record.rule_prompt_dismissed;
   update_page_heading();
   fill_form(record);
+  // After fill_form, so the form shows the preselected source. A confirmed source is
+  // final; offering the choices again would preselect another one.
+  if (!record.attribution_inquiry_dismissed) {
+    render_attribution_candidates(candidates, record);
+  }
   document.getElementById("download-info")?.classList.remove("hidden");
   document.getElementById("rule-form")?.classList.remove("hidden");
 }
